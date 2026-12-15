@@ -88,11 +88,11 @@ void GameScene::Initialize() {
     emitter_.transform.rotate = { 0.0f, 0.0f, 0.0f };
     emitter_.transform.translate = { 0.0f, 2.0f, 0.0f };
 
-    emitter_.count = 4;
+    emitter_.count = 1;
     emitter_.frequency = 0.5f;
     emitter_.frequencyTime = 0.0f;
 
-    useBillboard_ = true;
+    useBillboard_ = false;
     useAccelerationField_ = false;
 
     particleUVTransform_ = {

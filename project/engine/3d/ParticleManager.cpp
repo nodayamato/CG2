@@ -7,6 +7,8 @@
 #include <cassert>
 #include <cstring>
 #include <vector>
+#include <numbers>
+#include <cmath>
 
 // =====================================
 // 初期化
@@ -131,104 +133,103 @@ uint32_t ParticleManager::GetNumInstance() const {
 }
 
 // =====================================
-// Ring用頂点バッファ生成
+// Cylinder用頂点バッファ生成
 // =====================================
 void ParticleManager::CreateVertexResource() {
 
     // -------------------------------------
-    // Ringの設定
+    // Cylinder設定
     // -------------------------------------
 
-    const uint32_t kRingDivide = 32;
-    const float kOuterRadius = 1.0f;
-    const float kInnerRadius = 0.2f;
+    const uint32_t kCylinderDivide = 32;
+    const float kTopRadius = 1.0f;
+    const float kBottomRadius = 1.0f;
+    const float kHeight = 3.0f;
 
     // 1分割あたりの角度
     const float radianPerDivide =
         2.0f * std::numbers::pi_v<float> /
-        static_cast<float>(kRingDivide);
+        static_cast<float>(kCylinderDivide);
 
     // 1分割につき三角形2枚
     std::vector<VertexData> vertices;
-    vertices.resize(kRingDivide * 6);
+    vertices.resize(kCylinderDivide * 6);
 
     // -------------------------------------
-    // Ringを1周作る
+    // Cylinderを1周作る
     // -------------------------------------
+    for (uint32_t index = 0; index < kCylinderDivide; ++index) {
 
-    for (uint32_t index = 0; index < kRingDivide; ++index) {
-
-        // 現在の角度
         float radian =
             static_cast<float>(index) *
             radianPerDivide;
 
-        // 次の角度
         float nextRadian =
             static_cast<float>(index + 1) *
             radianPerDivide;
 
-        // 現在位置のsinとcos
         float sinValue = std::sin(radian);
         float cosValue = std::cos(radian);
 
-        // 次の位置のsinとcos
         float sinNext = std::sin(nextRadian);
         float cosNext = std::cos(nextRadian);
 
-        // UV座標
         float u =
             static_cast<float>(index) /
-            static_cast<float>(kRingDivide);
+            static_cast<float>(kCylinderDivide);
 
         float uNext =
             static_cast<float>(index + 1) /
-            static_cast<float>(kRingDivide);
+            static_cast<float>(kCylinderDivide);
 
-        // 頂点の開始位置
         uint32_t start = index * 6;
 
         // -------------------------------------
-        // Ringの4頂点
+        // Cylinderの4頂点
         // -------------------------------------
 
-        // 外側の現在位置
-        Vector4 outer0 = {
-            -sinValue * kOuterRadius,
-            cosValue * kOuterRadius,
-            0.0f,
+        // 上側の現在位置
+        Vector4 top0 = {
+            -sinValue * kTopRadius,
+            kHeight,
+            cosValue * kTopRadius,
             1.0f
         };
 
-        // 外側の次の位置
-        Vector4 outer1 = {
-            -sinNext * kOuterRadius,
-            cosNext * kOuterRadius,
-            0.0f,
+        // 上側の次の位置
+        Vector4 top1 = {
+            -sinNext * kTopRadius,
+            kHeight,
+            cosNext * kTopRadius,
             1.0f
         };
 
-        // 内側の現在位置
-        Vector4 inner0 = {
-            -sinValue * kInnerRadius,
-            cosValue * kInnerRadius,
+        // 下側の現在位置
+        Vector4 bottom0 = {
+            -sinValue * kBottomRadius,
             0.0f,
+            cosValue * kBottomRadius,
             1.0f
         };
 
-        // 内側の次の位置
-        Vector4 inner1 = {
-            -sinNext * kInnerRadius,
-            cosNext * kInnerRadius,
+        // 下側の次の位置
+        Vector4 bottom1 = {
+            -sinNext * kBottomRadius,
             0.0f,
+            cosNext * kBottomRadius,
             1.0f
         };
 
-        // 正面向きの法線
-        Vector3 normal = {
+        Vector3 normal0 = {
+            -sinValue,
             0.0f,
+            cosValue
+        };
+
+        Vector3 normal1 = {
+            -sinNext,
             0.0f,
-            -1.0f
+            cosNext
         };
 
         // -------------------------------------
@@ -236,21 +237,21 @@ void ParticleManager::CreateVertexResource() {
         // -------------------------------------
 
         vertices[start + 0] = {
-            .position = outer0,
+            .position = top0,
             .texcoord = { u, 0.0f },
-            .normal = normal
+            .normal = normal0
         };
 
         vertices[start + 1] = {
-            .position = outer1,
+            .position = top1,
             .texcoord = { uNext, 0.0f },
-            .normal = normal
+            .normal = normal1
         };
 
         vertices[start + 2] = {
-            .position = inner0,
+            .position = bottom0,
             .texcoord = { u, 1.0f },
-            .normal = normal
+            .normal = normal0
         };
 
         // -------------------------------------
@@ -258,21 +259,21 @@ void ParticleManager::CreateVertexResource() {
         // -------------------------------------
 
         vertices[start + 3] = {
-            .position = inner0,
+            .position = bottom0,
             .texcoord = { u, 1.0f },
-            .normal = normal
+            .normal = normal0
         };
 
         vertices[start + 4] = {
-            .position = outer1,
+            .position = top1,
             .texcoord = { uNext, 0.0f },
-            .normal = normal
+            .normal = normal1
         };
 
         vertices[start + 5] = {
-            .position = inner1,
+            .position = bottom1,
             .texcoord = { uNext, 1.0f },
-            .normal = normal
+            .normal = normal1
         };
     }
 
