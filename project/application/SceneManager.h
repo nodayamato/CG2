@@ -11,7 +11,7 @@
 // =====================================
 enum class SceneType : std::size_t {
     Title = 0,
-    GamePlay,
+    Game,
     Count
 };
 

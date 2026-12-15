@@ -1,5 +1,7 @@
 #include "engine/3d/ParticleSystem.h"
 
+#include <numbers>
+
 // -----------------
 // AABBとPointの衝突判定
 // -----------------
@@ -88,81 +90,81 @@ void ParticleSystem::Emit(const Emitter& emitter) {
 // -----------------
 Particle ParticleSystem::MakeNewParticle(const Vector3& translate) {
 
-	// -----------------
-	// 乱数
-	// -----------------
-	std::uniform_real_distribution<float>
-		distribution(-1.0f, 1.0f);
+	// -------------------------------------
+	// ランダム値
+	// -------------------------------------
 
-	std::uniform_real_distribution<float>
-		distColor(0.0f, 1.0f);
+	// Z回転をランダムにする
+	std::uniform_real_distribution<float> distRotate(
+		-std::numbers::pi_v<float>,
+		std::numbers::pi_v<float>
+	);
 
-	std::uniform_real_distribution<float>
-		distTime(1.0f, 3.0f);
+	// 縦方向の大きさをランダムにする
+	std::uniform_real_distribution<float> distScale(0.4f, 1.5f);
 
 	Particle particle{};
 
-	// -----------------
+	// -------------------------------------
 	// Scale
-	// -----------------
+	// -------------------------------------
+
+	// 横を細くして縦長にする
 	particle.transform.scale = {
-		1.0f,
-		1.0f,
+		0.05f,
+		distScale(randomEngine_),
 		1.0f
 	};
 
-	// -----------------
+	// -------------------------------------
 	// Rotate
-	// -----------------
+	// -------------------------------------
+
+	// Z軸をランダムに回転する
 	particle.transform.rotate = {
+		0.0f,
+		0.0f,
+		distRotate(randomEngine_)
+	};
+
+	// -------------------------------------
+	// Position
+	// -------------------------------------
+
+	// Emitterの位置に発生させる
+	particle.transform.translate = translate;
+
+	// -------------------------------------
+	// Velocity
+	// -------------------------------------
+
+	// 動かさない
+	particle.velocity = {
 		0.0f,
 		0.0f,
 		0.0f
 	};
 
-	// -----------------
-	// Emitterを基準にランダム配置
-	// -----------------
-	Vector3 randomTranslate = {
-		distribution(randomEngine_),
-		distribution(randomEngine_),
-		distribution(randomEngine_)
-	};
+	// -------------------------------------
+	// Color
+	// -------------------------------------
 
-	particle.transform.translate = {
-		translate.x + randomTranslate.x,
-		translate.y + randomTranslate.y,
-		translate.z + randomTranslate.z
-	};
-
-	// -----------------
-	// 速度
-	// -----------------
-	particle.velocity = {
-		distribution(randomEngine_),
-		distribution(randomEngine_),
-		distribution(randomEngine_)
-	};
-
-	// -----------------
-	// 色
-	// -----------------
+	// 白色
 	particle.color = {
-		distColor(randomEngine_),
-		distColor(randomEngine_),
-		distColor(randomEngine_),
+		1.0f,
+		1.0f,
+		1.0f,
 		1.0f
 	};
 
-	// -----------------
-	// 寿命
-	// -----------------
-	particle.lifeTime =
-		distTime(randomEngine_);
+	// -------------------------------------
+	// LifeTime
+	// -------------------------------------
 
-	// -----------------
+	// 1秒で消える
+	particle.lifeTime = 1.0f;
+
 	// 経過時間
-	// -----------------
 	particle.currentTime = 0.0f;
 
 	return particle;
@@ -245,28 +247,6 @@ void ParticleSystem::Update(
 			deltaTime;
 
 		// -----------------
-		// Scale
-		// -----------------
-		float t =
-			particleIterator->currentTime /
-			particleIterator->lifeTime;
-
-		float scale =
-			1.0f - t;
-
-		particleIterator->transform.scale = {
-			scale,
-			scale,
-			scale
-		};
-
-		// -----------------
-		// Rotate
-		// -----------------
-		particleIterator->transform.rotate.z +=
-			1.0f * deltaTime;
-
-		// -----------------
 		// GPU最大数以内だけ描画データ作成
 		// -----------------
 		if (numInstance_ <
@@ -281,20 +261,28 @@ void ParticleSystem::Update(
 
 				Matrix4x4 scaleMatrix =
 					MakeScaleMatrix(
-						particleIterator->
-						transform.scale
+						particleIterator->transform.scale
+					);
+
+				// Z回転
+				Matrix4x4 rotateMatrix =
+					MakeRotateZMatrix(
+						particleIterator->transform.rotate.z
 					);
 
 				Matrix4x4 translateMatrix =
 					MakeTranslateMatrix(
-						particleIterator->
-						transform.translate
+						particleIterator->transform.translate
 					);
 
+				// Scale → Z回転 → Billboard → Translate
 				worldMatrix =
 					Multiply(
 						Multiply(
-							scaleMatrix,
+							Multiply(
+								scaleMatrix,
+								rotateMatrix
+							),
 							billboardMatrix
 						),
 						translateMatrix

@@ -47,7 +47,7 @@ void TitleScene::Update() {
     // ゲームプレイシーンへ
     if (start) {
         sceneManager_->ChangeScene(
-            SceneType::GamePlay
+            SceneType::Game
         );
     }
 }

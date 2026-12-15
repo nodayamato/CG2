@@ -1,0 +1,649 @@
+#include "application/GameScene.h"
+#include "application/SceneManager.h"
+
+#include "engine/io/Input.h"
+#include "engine/base/DirectXCommon.h"
+#include "engine/2d/TextureManager.h"
+#include "engine/2d/SpriteCommon.h"
+#include "engine/3d/Object3dCommon.h"
+#include "engine/3d/ModelManager.h"
+#include "engine/3d/Model.h"
+#include "engine/3d/ParticleManager.h"
+#include "engine/3d/PrimitiveGenerator.h"
+
+#include <cassert>
+#include <cmath>
+#include <numbers>
+
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
+
+#ifdef USE_IMGUI
+#include "externals/imgui/imgui.h"
+#endif
+
+// =====================================
+// コンストラクタ
+// =====================================
+GameScene::GameScene(
+    Input* input,
+    DirectXCommon* dxCommon,
+    TextureManager* textureManager,
+    Object3dCommon* object3dCommon,
+    ModelManager* modelManager,
+    ParticleManager* particleManager,
+    SpriteCommon* spriteCommon
+)
+    : input_(input),
+    dxCommon_(dxCommon),
+    textureManager_(textureManager),
+    object3dCommon_(object3dCommon),
+    modelManager_(modelManager),
+    particleManager_(particleManager),
+    spriteCommon_(spriteCommon) {}
+
+// =====================================
+// 初期化
+// =====================================
+void GameScene::Initialize() {
+
+    assert(input_ != nullptr);
+    assert(dxCommon_ != nullptr);
+    assert(textureManager_ != nullptr);
+    assert(object3dCommon_ != nullptr);
+    assert(modelManager_ != nullptr);
+    assert(particleManager_ != nullptr);
+    assert(spriteCommon_ != nullptr);
+
+    // -------------------------------------
+    // Camera
+    // -------------------------------------
+
+    debugCamera_.Initialize();
+    camera_.Initialize();
+
+    useDebugCamera_ = true;
+
+    cameraPosition_ = { 0.0f, 0.0f, -50.0f };
+    cameraRotation_ = { 0.0f, 0.0f, 0.0f };
+
+    object3dCommon_->SetDefaultCamera(&camera_);
+
+    // -------------------------------------
+    // Particle
+    // -------------------------------------
+
+    AccelerationField accelerationField{};
+
+    accelerationField.acceleration = { 15.0f, 0.0f, 0.0f };
+    accelerationField.area.min = { -1.0f, -1.0f, -1.0f };
+    accelerationField.area.max = { 1.0f, 1.0f, 1.0f };
+
+    particleManager_->SetAccelerationField(accelerationField);
+
+    // Emitter初期化
+    emitter_ = {};
+
+    emitter_.transform.scale = { 1.0f, 1.0f, 1.0f };
+    emitter_.transform.rotate = { 0.0f, 0.0f, 0.0f };
+    emitter_.transform.translate = { 0.0f, 2.0f, 0.0f };
+
+    emitter_.count = 8;
+    emitter_.frequency = 0.5f;
+    emitter_.frequencyTime = 0.0f;
+
+    useBillboard_ = true;
+    useAccelerationField_ = false;
+
+    particleUVTransform_ = {
+        { 1.0f, 1.0f, 1.0f },
+        { 0.0f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, 0.0f }
+    };
+
+    uint32_t particleTextureIndex = textureManager_->LoadTexture("resources/circle2.png");
+
+    particleManager_->SetTextureHandle(
+        textureManager_->GetGPUHandle(particleTextureIndex)
+    );
+
+    // -------------------------------------
+    // Camera用GPUデータ
+    // -------------------------------------
+
+    cameraResource_ = dxCommon_->CreateBufferResource(256);
+
+    cameraResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&cameraData_)
+    );
+
+    cameraData_->worldPosition = debugCamera_.GetWorldPosition();
+    cameraData_->padding = 0.0f;
+
+    // -------------------------------------
+    // 平行光源
+    // -------------------------------------
+
+    directionalLightResource_ =
+        dxCommon_->CreateBufferResource(sizeof(DirectionalLight));
+
+    directionalLightResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&directionalLightData_)
+    );
+
+    directionalLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    directionalLightData_->direction = { 0.0f, -1.0f, 0.0f };
+    directionalLightData_->intensity = 1.0f;
+
+    // -------------------------------------
+    // 点光源
+    // -------------------------------------
+
+    pointLightResource_ =
+        dxCommon_->CreateBufferResource(sizeof(PointLight));
+
+    pointLightResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&pointLightData_)
+    );
+
+    pointLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    pointLightData_->position = { 0.0f, 2.0f, 0.0f };
+
+    pointLightData_->intensity = 1.0f;
+    pointLightData_->radius = 10.0f;
+    pointLightData_->decay = 1.0f;
+
+    pointLightData_->padding[0] = 0.0f;
+    pointLightData_->padding[1] = 0.0f;
+
+    // -------------------------------------
+    // スポットライト
+    // -------------------------------------
+
+    spotLightResource_ =
+        dxCommon_->CreateBufferResource(sizeof(SpotLight));
+
+    spotLightResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&spotLightData_)
+    );
+
+    spotLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    spotLightData_->position = { 2.0f, 1.25f, 0.0f };
+    spotLightData_->intensity = 4.0f;
+    spotLightData_->direction = { -1.0f, -1.0f, 0.0f };
+    spotLightData_->distance = 7.0f;
+    spotLightData_->decay = 2.0f;
+
+    spotLightData_->cosAngle = std::cos(std::numbers::pi_v<float> / 3.0f);
+
+    spotLightData_->cosFalloffStart = std::cos(std::numbers::pi_v<float> / 6.0f);
+
+    spotLightData_->padding[0] = 0.0f;
+    spotLightData_->padding[1] = 0.0f;
+
+    spotLightAngle_ = 60.0f;
+    spotLightFalloffStartAngle_ = 30.0f;
+
+    useDirectionalLight_ = true;
+    usePointLight_ = true;
+
+    directionalLightIntensity_ = 1.0f;
+    pointLightIntensity_ = 1.0f;
+
+    // -------------------------------------
+	// object
+    // -------------------------------------
+
+    // 地形
+    Model* terrainModel =
+        modelManager_->LoadModel(
+            "resources/terrain",
+            "terrain.obj"
+        );
+
+    assert(terrainModel != nullptr);
+
+    // 地形を初期化
+    terrainObject_.Initialize(object3dCommon_);
+    terrainObject_.SetModel(terrainModel);
+    // 地形の位置
+    terrainObject_.SetPosition({ 0.0f, 0.0f, 0.0f });
+    // 地面になる向きにする
+    terrainObject_.SetRotation({ 0.0f, -1.57f, 0.0f });
+    // 地形を大きくする
+    terrainObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+}
+
+// =====================================
+// 更新
+// =====================================
+void GameScene::Update() {
+
+    // Tキーでタイトルへ戻る
+    if (input_->PushKey(DIK_T)) {
+        sceneManager_->ChangeScene(SceneType::Title);
+        return;
+    }
+
+    bool isImGuiUsingMouse = false;
+
+#ifdef USE_IMGUI
+    isImGuiUsingMouse = ImGui::GetIO().WantCaptureMouse;
+#endif
+
+    // -------------------------------------
+    // Camera
+    // -------------------------------------
+
+    if (useDebugCamera_) {
+
+        if (!isImGuiUsingMouse) {
+            debugCamera_.Update(input_);
+        }
+
+        camera_.SetViewMatrix(
+            debugCamera_.GetViewMatrix()
+        );
+
+    }
+    else {
+
+        camera_.SetTranslate(cameraPosition_);
+        camera_.SetRotate(cameraRotation_);
+        camera_.Update();
+    }
+
+    cameraData_->worldPosition =
+        camera_.GetTranslate();
+
+    Matrix4x4 viewMatrix =
+        camera_.GetViewMatrix();
+
+    Matrix4x4 projectionMatrix =
+        camera_.GetProjectionMatrix();
+
+    // -------------------------------------
+    // Object
+    // -------------------------------------
+
+    terrainObject_.Update();
+
+    // -------------------------------------
+    // Billboard
+    // -------------------------------------
+
+    Matrix4x4 backToFrontMatrix = MakeRotateYMatrix(std::numbers::pi_v<float>);
+
+    Matrix4x4 cameraMatrix = MakeIdentity4x4();
+
+    cameraMatrix.m[0][0] = viewMatrix.m[0][0];
+    cameraMatrix.m[0][1] = viewMatrix.m[1][0];
+    cameraMatrix.m[0][2] = viewMatrix.m[2][0];
+
+    cameraMatrix.m[1][0] = viewMatrix.m[0][1];
+    cameraMatrix.m[1][1] = viewMatrix.m[1][1];
+    cameraMatrix.m[1][2] = viewMatrix.m[2][1];
+
+    cameraMatrix.m[2][0] = viewMatrix.m[0][2];
+    cameraMatrix.m[2][1] = viewMatrix.m[1][2];
+    cameraMatrix.m[2][2] = viewMatrix.m[2][2];
+
+    Matrix4x4 billboardMatrix = Multiply(backToFrontMatrix, cameraMatrix);
+
+    billboardMatrix.m[3][0] = 0.0f;
+    billboardMatrix.m[3][1] = 0.0f;
+    billboardMatrix.m[3][2] = 0.0f;
+
+    Matrix4x4 viewProjectionMatrix = Multiply(viewMatrix, projectionMatrix);
+
+    // -------------------------------------
+    // Particle
+    // -------------------------------------
+
+    emitter_.frequencyTime += kDeltaTime_;
+
+    if (emitter_.frequency <= emitter_.frequencyTime) {
+
+        particleManager_->Emit(emitter_);
+
+        emitter_.frequencyTime -=
+            emitter_.frequency;
+    }
+
+    particleManager_->Update(
+        viewProjectionMatrix,
+        billboardMatrix,
+        kDeltaTime_,
+        useBillboard_,
+        useAccelerationField_
+    );
+
+    // UVを移動
+    particleUVTransform_.translate.x +=
+        0.2f * kDeltaTime_;
+
+    if (particleUVTransform_.translate.x >= 1.0f) {
+        particleUVTransform_.translate.x -= 1.0f;
+    }
+
+    Matrix4x4 particleUVMatrix =
+        MakeScaleMatrix(particleUVTransform_.scale);
+
+    particleUVMatrix =
+        Multiply(
+            particleUVMatrix,
+            MakeRotateZMatrix(
+                particleUVTransform_.rotate.z
+            )
+        );
+
+    particleUVMatrix =
+        Multiply(
+            particleUVMatrix,
+            MakeTranslateMatrix(
+                particleUVTransform_.translate
+            )
+        );
+
+    particleManager_->SetUVTransform(
+        particleUVMatrix
+    );
+
+#ifdef USE_IMGUI
+
+    ImGui::Begin("Material");
+
+    // Blend
+    const char* blendModeNames[] = {
+        "kBlendModeNone",
+        "kBlendModeNormal",
+        "kBlendModeAdd",
+        "kBlendModeSub",
+        "kBlendModeMul",
+        "kBlendModeScreen"
+    };
+
+    int blendModeIndex = static_cast<int>(blendMode_);
+
+    if (
+        ImGui::Combo(
+            "Blend",
+            &blendModeIndex,
+            blendModeNames,
+            kCountOfBlendMode
+        )
+        ) {
+        blendMode_ =
+            static_cast<BlendMode>(
+                blendModeIndex
+                );
+    }
+
+    // 平行光源
+    ImGui::ColorEdit4(
+        "Light Color",
+        &directionalLightData_->color.x
+    );
+
+    if (
+        ImGui::DragFloat3(
+            "Light Direction",
+            &directionalLightData_->direction.x,
+            0.01f
+        )
+        ) {
+        directionalLightData_->direction =
+            Normalize(
+                directionalLightData_->direction
+            );
+    }
+
+    ImGui::DragFloat(
+        "DirectionalLight Intensity",
+        &directionalLightIntensity_,
+        0.01f,
+        0.0f,
+        10.0f
+    );
+
+    ImGui::Checkbox(
+        "DirectionalLight",
+        &useDirectionalLight_
+    );
+
+    // 点光源
+    ImGui::ColorEdit4(
+        "PointLight Color",
+        &pointLightData_->color.x
+    );
+
+    ImGui::DragFloat3(
+        "PointLight Position",
+        &pointLightData_->position.x,
+        0.01f,
+        -10.0f,
+        10.0f
+    );
+
+    ImGui::DragFloat(
+        "PointLight Intensity",
+        &pointLightIntensity_,
+        0.01f,
+        0.0f,
+        10.0f
+    );
+
+    ImGui::DragFloat(
+        "PointLight Radius",
+        &pointLightData_->radius,
+        0.1f,
+        0.1f,
+        100.0f
+    );
+
+    ImGui::DragFloat(
+        "PointLight Decay",
+        &pointLightData_->decay,
+        0.01f,
+        0.1f,
+        10.0f
+    );
+
+    ImGui::Checkbox(
+        "PointLight",
+        &usePointLight_
+    );
+
+    // スポットライト
+    ImGui::ColorEdit4(
+        "SpotLight Color",
+        &spotLightData_->color.x
+    );
+
+    ImGui::DragFloat3(
+        "SpotLight Position",
+        &spotLightData_->position.x,
+        0.01f,
+        -20.0f,
+        20.0f
+    );
+
+    if (
+        ImGui::DragFloat3(
+            "SpotLight Direction",
+            &spotLightData_->direction.x,
+            0.01f
+        )
+        ) {
+        spotLightData_->direction =
+            Normalize(
+                spotLightData_->direction
+            );
+    }
+
+    ImGui::DragFloat(
+        "SpotLight Intensity",
+        &spotLightData_->intensity,
+        0.01f,
+        0.0f,
+        10.0f
+    );
+
+    ImGui::DragFloat(
+        "SpotLight Distance",
+        &spotLightData_->distance,
+        0.1f,
+        0.1f,
+        100.0f
+    );
+
+    ImGui::DragFloat(
+        "SpotLight Decay",
+        &spotLightData_->decay,
+        0.01f,
+        0.1f,
+        10.0f
+    );
+
+    ImGui::DragFloat(
+        "SpotLight Angle",
+        &spotLightAngle_,
+        1.0f,
+        1.0f,
+        179.0f
+    );
+
+    ImGui::DragFloat(
+        "SpotLight FalloffStart",
+        &spotLightFalloffStartAngle_,
+        1.0f,
+        0.0f,
+        spotLightAngle_ - 0.1f
+    );
+
+    spotLightData_->cosAngle =
+        std::cos(
+            spotLightAngle_ *
+            std::numbers::pi_v<float> /
+            180.0f
+        );
+
+    spotLightData_->cosFalloffStart =
+        std::cos(
+            spotLightFalloffStartAngle_ *
+            std::numbers::pi_v<float> /
+            180.0f
+        );
+
+    // Camera
+    ImGui::SeparatorText("Camera");
+
+    ImGui::Checkbox(
+        "Use DebugCamera",
+        &useDebugCamera_
+    );
+
+    if (!useDebugCamera_) {
+
+        ImGui::DragFloat3(
+            "Camera Position",
+            &cameraPosition_.x,
+            0.1f
+        );
+
+        ImGui::DragFloat3(
+            "Camera Rotation",
+            &cameraRotation_.x,
+            0.01f
+        );
+    }
+
+    ImGui::End();
+
+#endif
+
+    // ライト有効・無効
+    directionalLightData_->intensity =
+        useDirectionalLight_
+        ? directionalLightIntensity_
+        : 0.0f;
+
+    pointLightData_->intensity =
+        usePointLight_
+        ? pointLightIntensity_
+        : 0.0f;
+}
+
+// =====================================
+// 描画
+// =====================================
+void GameScene::Draw() {
+
+    object3dCommon_->CommonDraw(blendMode_);
+
+    ID3D12GraphicsCommandList* commandList =
+        dxCommon_->GetCommandList();
+
+    // 平行光源
+    commandList->SetGraphicsRootConstantBufferView(
+        3,
+        directionalLightResource_->
+        GetGPUVirtualAddress()
+    );
+
+    // Camera
+    commandList->SetGraphicsRootConstantBufferView(
+        4,
+        cameraResource_->
+        GetGPUVirtualAddress()
+    );
+
+    // 点光源
+    commandList->SetGraphicsRootConstantBufferView(
+        5,
+        pointLightResource_->
+        GetGPUVirtualAddress()
+    );
+
+    // スポットライト
+    commandList->SetGraphicsRootConstantBufferView(
+        6,
+        spotLightResource_->
+        GetGPUVirtualAddress()
+    );
+
+    // 地形描画
+    terrainObject_.Draw();
+
+    // パーティクル描画
+    particleManager_->Draw();
+}
+
+// =====================================
+// 終了
+// =====================================
+void GameScene::Finalize() {
+
+    // Objectを解放
+    terrainObject_.Finalize();
+
+    // GPU参照を解除
+    cameraData_ = nullptr;
+    directionalLightData_ = nullptr;
+    pointLightData_ = nullptr;
+    spotLightData_ = nullptr;
+
+    // GPUリソースを解放
+    cameraResource_.Reset();
+    directionalLightResource_.Reset();
+    pointLightResource_.Reset();
+    spotLightResource_.Reset();
+}
