@@ -109,10 +109,9 @@ Particle ParticleSystem::MakeNewParticle(const Vector3& translate) {
 	// Scale
 	// -------------------------------------
 
-	// Ringを細長い楕円にする
 	particle.transform.scale = {
-		0.35f,
-		distScale(randomEngine_),
+		1.0f,
+		1.0f,
 		1.0f
 	};
 
@@ -124,7 +123,7 @@ Particle ParticleSystem::MakeNewParticle(const Vector3& translate) {
 	particle.transform.rotate = {
 		0.0f,
 		0.0f,
-		distRotate(randomEngine_)
+		0.0f
 	};
 
 	// -------------------------------------
