@@ -9,6 +9,8 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <numbers>
+#include <cmath>
 
 class DirectXCommon;
 class SrvManager;

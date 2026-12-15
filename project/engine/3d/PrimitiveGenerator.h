@@ -52,4 +52,11 @@ public:
         float height,
         uint32_t division
     );
+
+	// リング
+    static ModelData CreateRing(
+        float outerRadius,
+        float innerRadius,
+        uint32_t division
+    );
 };
