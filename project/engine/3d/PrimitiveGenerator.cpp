@@ -1025,3 +1025,152 @@ ModelData PrimitiveGenerator::CreateCylinder(
 
     return modelData;
 }
+
+// =====================================
+// リング
+// =====================================
+ModelData PrimitiveGenerator::CreateRing(
+    float outerRadius,
+    float innerRadius,
+    uint32_t division
+) {
+    assert(outerRadius > 0.0f);
+    assert(innerRadius > 0.0f);
+    assert(outerRadius > innerRadius);
+    assert(division >= 3);
+
+    ModelData modelData{};
+
+    // 1分割につき三角形2枚
+    modelData.vertices.resize(division * 6);
+
+    // 1分割あたりの角度
+    const float radianPerDivide =
+        2.0f * std::numbers::pi_v<float> /
+        static_cast<float>(division);
+
+    // -------------------------------------
+    // Ringを1周作る
+    // -------------------------------------
+    for (uint32_t index = 0; index < division; ++index) {
+
+        // 現在の角度
+        float radian =
+            static_cast<float>(index) *
+            radianPerDivide;
+
+        // 次の角度
+        float nextRadian =
+            static_cast<float>(index + 1) *
+            radianPerDivide;
+
+        // 現在のsinとcos
+        float sinValue = std::sin(radian);
+        float cosValue = std::cos(radian);
+
+        // 次のsinとcos
+        float sinNext = std::sin(nextRadian);
+        float cosNext = std::cos(nextRadian);
+
+        // UVのU座標
+        float u =
+            static_cast<float>(index) /
+            static_cast<float>(division);
+
+        float uNext =
+            static_cast<float>(index + 1) /
+            static_cast<float>(division);
+
+        // 頂点の開始位置
+        uint32_t start = index * 6;
+
+        // -------------------------------------
+        // Ringの4頂点
+        // -------------------------------------
+
+        // 外側の現在位置
+        Vector4 outer0 = {
+            -sinValue * outerRadius,
+            cosValue * outerRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 外側の次の位置
+        Vector4 outer1 = {
+            -sinNext * outerRadius,
+            cosNext * outerRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 内側の現在位置
+        Vector4 inner0 = {
+            -sinValue * innerRadius,
+            cosValue * innerRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 内側の次の位置
+        Vector4 inner1 = {
+            -sinNext * innerRadius,
+            cosNext * innerRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 正面向きの法線
+        Vector3 normal = {
+            0.0f,
+            0.0f,
+            -1.0f
+        };
+
+        // -------------------------------------
+        // 1枚目の三角形
+        // -------------------------------------
+
+        modelData.vertices[start + 0] = {
+            .position = outer0,
+            .texcoord = { u, 0.0f },
+            .normal = normal
+        };
+
+        modelData.vertices[start + 1] = {
+            .position = outer1,
+            .texcoord = { uNext, 0.0f },
+            .normal = normal
+        };
+
+        modelData.vertices[start + 2] = {
+            .position = inner0,
+            .texcoord = { u, 1.0f },
+            .normal = normal
+        };
+
+        // -------------------------------------
+        // 2枚目の三角形
+        // -------------------------------------
+
+        modelData.vertices[start + 3] = {
+            .position = inner0,
+            .texcoord = { u, 1.0f },
+            .normal = normal
+        };
+
+        modelData.vertices[start + 4] = {
+            .position = outer1,
+            .texcoord = { uNext, 0.0f },
+            .normal = normal
+        };
+
+        modelData.vertices[start + 5] = {
+            .position = inner1,
+            .texcoord = { uNext, 1.0f },
+            .normal = normal
+        };
+    }
+
+    return modelData;
+}

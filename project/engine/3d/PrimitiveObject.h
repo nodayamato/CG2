@@ -82,6 +82,18 @@ public:
     );
 
     // =====================================
+    // リングを初期化
+    // =====================================
+    void InitializeRing(
+        Object3dCommon* object3dCommon,
+        ModelManager* modelManager,
+        uint32_t textureIndex,
+        float outerRadius,
+        float innerRadius,
+        uint32_t division
+    );
+
+    // =====================================
     // 更新
     // =====================================
     void Update();

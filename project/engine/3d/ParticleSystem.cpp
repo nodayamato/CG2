@@ -109,9 +109,9 @@ Particle ParticleSystem::MakeNewParticle(const Vector3& translate) {
 	// Scale
 	// -------------------------------------
 
-	// 横を細くして縦長にする
+	// Ringを細長い楕円にする
 	particle.transform.scale = {
-		0.05f,
+		0.35f,
 		distScale(randomEngine_),
 		1.0f
 	};

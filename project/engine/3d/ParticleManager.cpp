@@ -131,48 +131,163 @@ uint32_t ParticleManager::GetNumInstance() const {
 }
 
 // =====================================
-// 頂点バッファ生成
+// Ring用頂点バッファ生成
 // =====================================
 void ParticleManager::CreateVertexResource() {
 
-    // 板ポリを三角形2枚で作成
-    const VertexData vertices[] = {
-        {
-            {-1.0f, 1.0f, 0.0f, 1.0f},
-            {0.0f, 0.0f},
-            {0.0f, 0.0f, -1.0f}
-        },
-        {
-            {1.0f, 1.0f, 0.0f, 1.0f},
-            {1.0f, 0.0f},
-            {0.0f, 0.0f, -1.0f}
-        },
-        {
-            {-1.0f, -1.0f, 0.0f, 1.0f},
-            {0.0f, 1.0f},
-            {0.0f, 0.0f, -1.0f}
-        },
-        {
-            {-1.0f, -1.0f, 0.0f, 1.0f},
-            {0.0f, 1.0f},
-            {0.0f, 0.0f, -1.0f}
-        },
-        {
-            {1.0f, 1.0f, 0.0f, 1.0f},
-            {1.0f, 0.0f},
-            {0.0f, 0.0f, -1.0f}
-        },
-        {
-            {1.0f, -1.0f, 0.0f, 1.0f},
-            {1.0f, 1.0f},
-            {0.0f, 0.0f, -1.0f}
-        }
-    };
+    // -------------------------------------
+    // Ringの設定
+    // -------------------------------------
 
-    vertexCount_ = 6;
+    const uint32_t kRingDivide = 32;
+    const float kOuterRadius = 1.0f;
+    const float kInnerRadius = 0.2f;
+
+    // 1分割あたりの角度
+    const float radianPerDivide =
+        2.0f * std::numbers::pi_v<float> /
+        static_cast<float>(kRingDivide);
+
+    // 1分割につき三角形2枚
+    std::vector<VertexData> vertices;
+    vertices.resize(kRingDivide * 6);
+
+    // -------------------------------------
+    // Ringを1周作る
+    // -------------------------------------
+
+    for (uint32_t index = 0; index < kRingDivide; ++index) {
+
+        // 現在の角度
+        float radian =
+            static_cast<float>(index) *
+            radianPerDivide;
+
+        // 次の角度
+        float nextRadian =
+            static_cast<float>(index + 1) *
+            radianPerDivide;
+
+        // 現在位置のsinとcos
+        float sinValue = std::sin(radian);
+        float cosValue = std::cos(radian);
+
+        // 次の位置のsinとcos
+        float sinNext = std::sin(nextRadian);
+        float cosNext = std::cos(nextRadian);
+
+        // UV座標
+        float u =
+            static_cast<float>(index) /
+            static_cast<float>(kRingDivide);
+
+        float uNext =
+            static_cast<float>(index + 1) /
+            static_cast<float>(kRingDivide);
+
+        // 頂点の開始位置
+        uint32_t start = index * 6;
+
+        // -------------------------------------
+        // Ringの4頂点
+        // -------------------------------------
+
+        // 外側の現在位置
+        Vector4 outer0 = {
+            -sinValue * kOuterRadius,
+            cosValue * kOuterRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 外側の次の位置
+        Vector4 outer1 = {
+            -sinNext * kOuterRadius,
+            cosNext * kOuterRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 内側の現在位置
+        Vector4 inner0 = {
+            -sinValue * kInnerRadius,
+            cosValue * kInnerRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 内側の次の位置
+        Vector4 inner1 = {
+            -sinNext * kInnerRadius,
+            cosNext * kInnerRadius,
+            0.0f,
+            1.0f
+        };
+
+        // 正面向きの法線
+        Vector3 normal = {
+            0.0f,
+            0.0f,
+            -1.0f
+        };
+
+        // -------------------------------------
+        // 1枚目の三角形
+        // -------------------------------------
+
+        vertices[start + 0] = {
+            .position = outer0,
+            .texcoord = { u, 0.0f },
+            .normal = normal
+        };
+
+        vertices[start + 1] = {
+            .position = outer1,
+            .texcoord = { uNext, 0.0f },
+            .normal = normal
+        };
+
+        vertices[start + 2] = {
+            .position = inner0,
+            .texcoord = { u, 1.0f },
+            .normal = normal
+        };
+
+        // -------------------------------------
+        // 2枚目の三角形
+        // -------------------------------------
+
+        vertices[start + 3] = {
+            .position = inner0,
+            .texcoord = { u, 1.0f },
+            .normal = normal
+        };
+
+        vertices[start + 4] = {
+            .position = outer1,
+            .texcoord = { uNext, 0.0f },
+            .normal = normal
+        };
+
+        vertices[start + 5] = {
+            .position = inner1,
+            .texcoord = { uNext, 1.0f },
+            .normal = normal
+        };
+    }
+
+    // -------------------------------------
+    // 頂点バッファ生成
+    // -------------------------------------
+
+    vertexCount_ =
+        static_cast<uint32_t>(
+            vertices.size()
+            );
 
     const size_t bufferSize =
-        sizeof(vertices);
+        sizeof(VertexData) *
+        vertices.size();
 
     vertexResource_ =
         dxCommon_->CreateBufferResource(
@@ -184,28 +299,37 @@ void ParticleManager::CreateVertexResource() {
     // 頂点データを書き込む
     void* mappedData = nullptr;
 
-    HRESULT hr = vertexResource_->Map(
-        0,
-        nullptr,
-        &mappedData
-    );
+    HRESULT hr =
+        vertexResource_->Map(
+            0,
+            nullptr,
+            &mappedData
+        );
 
     assert(SUCCEEDED(hr));
 
     std::memcpy(
         mappedData,
-        vertices,
+        vertices.data(),
         bufferSize
     );
 
-    vertexResource_->Unmap(0, nullptr);
+    vertexResource_->Unmap(
+        0,
+        nullptr
+    );
 
-    // VertexBufferView設定
+    // -------------------------------------
+    // VertexBufferView
+    // -------------------------------------
+
     vertexBufferView_.BufferLocation =
         vertexResource_->GetGPUVirtualAddress();
 
     vertexBufferView_.SizeInBytes =
-        static_cast<UINT>(bufferSize);
+        static_cast<UINT>(
+            bufferSize
+            );
 
     vertexBufferView_.StrideInBytes =
         sizeof(VertexData);
@@ -376,7 +500,7 @@ void ParticleManager::CreateRootSignature() {
         D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 
     sampler.AddressV =
-        D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 
     sampler.AddressW =
         D3D12_TEXTURE_ADDRESS_MODE_WRAP;

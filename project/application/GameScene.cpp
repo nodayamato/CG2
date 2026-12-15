@@ -88,7 +88,7 @@ void GameScene::Initialize() {
     emitter_.transform.rotate = { 0.0f, 0.0f, 0.0f };
     emitter_.transform.translate = { 0.0f, 2.0f, 0.0f };
 
-    emitter_.count = 8;
+    emitter_.count = 4;
     emitter_.frequency = 0.5f;
     emitter_.frequencyTime = 0.0f;
 
@@ -101,7 +101,7 @@ void GameScene::Initialize() {
         { 0.0f, 0.0f, 0.0f }
     };
 
-    uint32_t particleTextureIndex = textureManager_->LoadTexture("resources/circle2.png");
+    uint32_t particleTextureIndex = textureManager_->LoadTexture("resources/gradationLine.png");
 
     particleManager_->SetTextureHandle(
         textureManager_->GetGPUHandle(particleTextureIndex)

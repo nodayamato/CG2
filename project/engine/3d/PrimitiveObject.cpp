@@ -240,6 +240,50 @@ void PrimitiveObject::InitializeCylinder(
 }
 
 // =====================================
+// Ringを初期化
+// =====================================
+void PrimitiveObject::InitializeRing(
+    Object3dCommon* object3dCommon,
+    ModelManager* modelManager,
+    uint32_t textureIndex,
+    float outerRadius,
+    float innerRadius,
+    uint32_t division
+) {
+    assert(object3dCommon != nullptr);
+    assert(modelManager != nullptr);
+
+    // Ringの頂点を生成
+    ModelData modelData =
+        PrimitiveGenerator::CreateRing(
+            outerRadius,
+            innerRadius,
+            division
+        );
+
+    // Model名を作る
+    std::string modelName =
+        "primitive_ring_" +
+        std::to_string(
+            reinterpret_cast<uintptr_t>(this)
+        );
+
+    // Modelを登録
+    model_ =
+        modelManager->RegisterGeneratedModel(
+            modelName,
+            std::move(modelData),
+            textureIndex
+        );
+
+    assert(model_ != nullptr);
+
+    // Object3dを初期化
+    object_.Initialize(object3dCommon);
+    object_.SetModel(model_);
+}
+
+// =====================================
 // 更新
 // =====================================
 void PrimitiveObject::Update() {
