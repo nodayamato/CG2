@@ -201,7 +201,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Development|x64'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="application\Game.cpp" />
-    <ClCompile Include="application\GamePlayScene.cpp" />
+    <ClCompile Include="application\GameScene.cpp" />
     <ClCompile Include="engine\base\ImGuiManager.cpp" />
     <ClCompile Include="engine\io\Input.cpp" />
     <ClCompile Include="engine\base\Logger.cpp" />
@@ -226,6 +226,8 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClCompile Include="engine\2d\TextureManager.cpp" />
     <ClCompile Include="application\TitleScene.cpp" />
     <ClCompile Include="engine\base\WinApp.cpp" />
+    <ClCompile Include="engine\3d\PrimitiveGenerator.cpp" />
+    <ClCompile Include="engine\3d\PrimitiveObject.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\audio\Audio.h" />
@@ -245,7 +247,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="externals\imgui\imstb_textedit.h" />
     <ClInclude Include="externals\imgui\imstb_truetype.h" />
     <ClInclude Include="application\Game.h" />
-    <ClInclude Include="application\GamePlayScene.h" />
+    <ClInclude Include="application\GameScene.h" />
     <ClInclude Include="engine\base\ImGuiManager.h" />
     <ClInclude Include="engine\io\Input.h" />
     <ClInclude Include="engine\base\Logger.h" />
@@ -265,6 +267,8 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="engine\2d\TextureManager.h" />
     <ClInclude Include="application\TitleScene.h" />
     <ClInclude Include="engine\base\WinApp.h" />
+    <ClInclude Include="engine\3d\PrimitiveGenerator.h" />
+    <ClInclude Include="engine\3d\PrimitiveObject.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="resources\shaders\3d\Object3d.PS.hlsl">
