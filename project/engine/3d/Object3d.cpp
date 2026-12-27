@@ -9,92 +9,6 @@
 #include <cmath>
 #include <algorithm>
 
-/// <summary>
-/// 指定した時刻のVector3を計算する
-/// </summary>
-/// <param name="keyframes">Keyframeの配列</param>
-/// <param name="time">現在の再生時間</param>
-/// <param name="defaultValue">Keyframeがない場合の値</param>
-/// <returns>補間されたVector3</returns>
-static Vector3 CalculateValue(const std::vector<KeyframeVector3>& keyframes, float time, const Vector3& defaultValue) {
-
-    // Keyframeが存在しない場合
-    if (keyframes.empty()) {
-        return defaultValue;
-    }
-
-    // 最初のKeyframeより前の場合
-    if (keyframes.size() == 1 || time <= keyframes.front().time) {
-        return keyframes.front().value;
-    }
-
-    // -------------------------------------
-    // Keyframe間を補間
-    // -------------------------------------
-
-    for (size_t index = 0; index + 1 < keyframes.size(); ++index) {
-
-        const auto& start = keyframes[index];
-        const auto& end = keyframes[index + 1];
-
-        // 現在時刻がKeyframe間にあるか
-        if (start.time <= time && time < end.time) {
-
-            // 補間率を計算
-            float t = (time - start.time) / (end.time - start.time);
-
-            // 線形補間
-            return Lerp(start.value, end.value, t);
-        }
-    }
-
-    // 最後のKeyframeを返す
-    return keyframes.back().value;
-}
-
-/// <summary>
-/// 指定した時刻のクォータニオンを計算する
-/// </summary>
-/// <param name="keyframes">Keyframeの配列</param>
-/// <param name="time">現在の再生時間</param>
-/// <param name="defaultValue">Keyframeがない場合の値</param>
-/// <returns>補間されたクォータニオン</returns>
-static Quaternion CalculateValue(const std::vector<KeyframeQuaternion>& keyframes, float time, const Quaternion& defaultValue) {
-
-    // Keyframeが存在しない場合
-    if (keyframes.empty()) {
-        return defaultValue;
-    }
-
-    // 最初のKeyframeより前の場合
-    if (keyframes.size() == 1 || time <= keyframes.front().time) {
-        return keyframes.front().value;
-    }
-
-    // -------------------------------------
-    // Keyframe間を補間
-    // -------------------------------------
-
-    for (size_t index = 0; index + 1 < keyframes.size(); ++index) {
-
-        const auto& start = keyframes[index];
-        const auto& end = keyframes[index + 1];
-
-        // 現在時刻がKeyframe間にあるか
-        if (start.time <= time && time < end.time) {
-
-            // 補間率を計算
-            float t = (time - start.time) / (end.time - start.time);
-
-            // 球面線形補間
-            return Slerp(start.value, end.value, t);
-        }
-    }
-
-    // 最後のKeyframeを返す
-    return keyframes.back().value;
-}
-
 // =====================================
 // 初期化
 // =====================================
@@ -115,8 +29,19 @@ void Object3d::Initialize(
     // ワールド行列初期化
     worldMatrix_ = MakeIdentity4x4();
 
+    // Object自身の行列初期化
+    objectWorldMatrix_ = MakeIdentity4x4();
+
     // モデルのローカル行列初期化
     modelLocalMatrix_ = MakeIdentity4x4();
+
+    // Skeleton初期化
+    skeleton_ = {};
+
+    // Animation初期化
+    animationTime_ = 0.0f;
+    isAnimationPlaying_ = false;
+    isAnimationLoop_ = true;
 
     // WVPリソース生成
     CreateTransformationMatrixResource();
@@ -133,8 +58,14 @@ void Object3d::SetModel(Model* model) {
     // モデルへのポインタを保持
     model_ = model;
 
+    // モデルデータを取得
+    const ModelData& modelData = model_->GetModelData();
+
     // モデルのローカル行列を取得
-    modelLocalMatrix_ = model_->GetModelData().rootNode.localMatrix;
+    modelLocalMatrix_ = modelData.rootNode.localMatrix;
+
+    // Skeletonを作成する
+    skeleton_ = CreateSkeleton(modelData.rootNode);
 
     // -------------------------------------
     // Animation初期化
@@ -221,26 +152,27 @@ void Object3d::Update(
     // Animation更新
     UpdateAnimation();
 
-    // ---------------------------------
+    // -------------------------------------
     // Transformからワールド行列を作成
-    // ---------------------------------
+    // -------------------------------------
 
-    Matrix4x4 objectWorldMatrix =
-        MakeAffineMatrix(
-            transform_.scale,
-            transform_.rotate,
-            transform_.translate
-        );
+    objectWorldMatrix_ = MakeAffineMatrix(transform_.scale, transform_.rotate, transform_.translate);
 
-    // ---------------------------------
+    // -------------------------------------
     // モデルのローカル行列を反映
-    // ---------------------------------
+    // -------------------------------------
 
-    worldMatrix_ =
-        Multiply(
-            modelLocalMatrix_,
-            objectWorldMatrix
-        );
+    // 骨格付きモデルの場合
+    if (model_ != nullptr && model_->GetModelData().hasSkin) {
+
+        // RootNode行列を重ねない
+        worldMatrix_ = objectWorldMatrix_;
+    }
+    else {
+
+        // 通常モデルのRootNode行列を反映する
+        worldMatrix_ = Multiply(modelLocalMatrix_, objectWorldMatrix_);
+    }
 
     // ---------------------------------
     // ViewProjection行列
@@ -353,6 +285,13 @@ void Object3d::Finalize() {
     // WVPリソース解放
     transformationMatrixResource_.Reset();
 
+    // Skeletonを解放する
+    skeleton_ = {};
+
+    // Animationを初期化する
+    animationTime_ = 0.0f;
+    isAnimationPlaying_ = false;
+
     // 所有していないポインタを解除
     model_ = nullptr;
     object3dCommon_ = nullptr;
@@ -380,9 +319,22 @@ void Object3d::PlayAnimation(bool loop) {
     // 再生設定
     // -------------------------------------
 
+    // Skeletonを初期姿勢に戻す
+    skeleton_ = CreateSkeleton(model_->GetModelData().rootNode);
+
+    // 再生設定
     animationTime_ = 0.0f;
     isAnimationLoop_ = loop;
     isAnimationPlaying_ = true;
+
+    // 開始時刻の姿勢を適用する
+    ApplyAnimation(skeleton_, animation, animationTime_);
+
+    // Skeletonの行列を更新する
+    UpdateSkeleton(skeleton_);
+
+    // RootNodeの行列を反映する
+    modelLocalMatrix_ = skeleton_.joints[skeleton_.root].localMatrix;
 }
 
 /// <summary>
@@ -440,37 +392,28 @@ void Object3d::UpdateAnimation() {
     }
 
     // -------------------------------------
-    // NodeAnimationを取得
+    // Skeletonの更新
     // -------------------------------------
 
-    auto it = animation.nodeAnimations.find(modelData.rootNode.name);
+    // すべてのJointにAnimationを適用する
+    ApplyAnimation(skeleton_, animation, animationTime_);
 
-    // NodeAnimationが存在しない場合
-    if (it == animation.nodeAnimations.end()) {
-        return;
-    }
+    // Skeletonの行列を更新する
+    UpdateSkeleton(skeleton_);
 
-    const NodeAnimation& nodeAnimation = it->second;
+    // RootNodeの行列を反映する
+    modelLocalMatrix_ = skeleton_.joints[skeleton_.root].localMatrix;
+}
 
-    // Nodeの初期Transformを取得
-    QuaternionTransform transform = modelData.rootNode.transform;
+/// <summary>
+/// Jointのワールド行列を取得する
+/// </summary>
+/// <param name="jointIndex">Jointの番号</param>
+/// <returns>Jointのワールド行列</returns>
+Matrix4x4 Object3d::GetJointWorldMatrix(int32_t jointIndex) const {
 
-    // -------------------------------------
-    // Keyframeを補間
-    // -------------------------------------
+    assert(jointIndex >= 0 && static_cast<size_t>(jointIndex) < skeleton_.joints.size());
 
-    // 移動
-    transform.translate = CalculateValue(nodeAnimation.translate, animationTime_, transform.translate);
-
-    // 回転
-    transform.rotate = CalculateValue(nodeAnimation.rotate, animationTime_, transform.rotate);
-
-    // 拡縮
-    transform.scale = CalculateValue(nodeAnimation.scale, animationTime_, transform.scale);
-
-    // -------------------------------------
-    // ローカル行列を更新
-    // -------------------------------------
-
-    modelLocalMatrix_ = MakeAffineMatrix(transform);
+    // Jointのワールド行列を求める
+    return Multiply(skeleton_.joints[jointIndex].skeletonSpaceMatrix, objectWorldMatrix_);
 }

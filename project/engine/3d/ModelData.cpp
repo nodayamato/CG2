@@ -254,10 +254,13 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 		++meshIndex
 		) {
 
-		// ------------------------------
 		// Meshを取得
-		// ------------------------------
 		aiMesh* mesh = scene->mMeshes[meshIndex];
+
+		// 骨格付きMeshか確認する
+		if (mesh->HasBones()) {
+			modelData.hasSkin = true;
+		}
 
 		// 法線が存在することを確認
 		assert(mesh->HasNormals());

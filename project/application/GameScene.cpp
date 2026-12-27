@@ -9,7 +9,7 @@
 #include "engine/3d/ModelManager.h"
 #include "engine/3d/Model.h"
 #include "engine/3d/ParticleManager.h"
-#include "engine/3d/PrimitiveGenerator.h"
+#include "engine/3d/SkeletonDebugDraw.h"
 
 #include <cassert>
 #include <cmath>
@@ -199,46 +199,64 @@ void GameScene::Initialize() {
     pointLightIntensity_ = 1.0f;
 
     // -------------------------------------
-	// object
+    // simpleSkin
     // -------------------------------------
 
-    // 地形
-    Model* terrainModel =
-        modelManager_->LoadModel(
-            "resources/terrain",
-            "terrain.obj"
-        );
+    // モデルを読み込む
+    Model* simpleSkinModel = modelManager_->LoadModel("resources/simpleSkin", "simpleSkin.gltf");
+    assert(simpleSkinModel != nullptr);
 
-    assert(terrainModel != nullptr);
+    // オブジェクトを初期化する
+    simpleSkinObject_.Initialize(object3dCommon_);
+    simpleSkinObject_.SetModel(simpleSkinModel);
 
-    // 地形を初期化
-    terrainObject_.Initialize(object3dCommon_);
-    terrainObject_.SetModel(terrainModel);
-    // 地形の位置
-    terrainObject_.SetPosition({ 0.0f, 0.0f, 0.0f });
-    // 地面になる向きにする
-    terrainObject_.SetRotation({ 0.0f, -1.57f, 0.0f });
-    // 地形を大きくする
-    terrainObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+    // 左側に配置する
+    simpleSkinObject_.SetPosition({ -3.0f, 0.0f, 0.0f });
+    simpleSkinObject_.SetRotation({ 0.0f, 3.14f, 0.0f });
+    simpleSkinObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+
+    // アニメーションを再生する
+    simpleSkinObject_.PlayAnimation(true);
 
     // -------------------------------------
-    // Animation
+    // sneakWalk
     // -------------------------------------
 
-    // Animation付きモデルを読み込む
-    Model* animationModel = modelManager_->LoadModel("resources", "animatedCube.glb");
+    // モデルを読み込む
+    Model* sneakWalkModel = modelManager_->LoadModel("resources/human", "sneakWalk.gltf");
+    assert(sneakWalkModel != nullptr);
 
-    // オブジェクト初期化
-    animationObject_.Initialize(object3dCommon_);
-    animationObject_.SetModel(animationModel);
+    // オブジェクトを初期化する
+    sneakWalkObject_.Initialize(object3dCommon_);
+    sneakWalkObject_.SetModel(sneakWalkModel);
 
-    // Transform設定
-    animationObject_.SetPosition({ 0.0f, 2.0f, 0.0f });
-    animationObject_.SetRotation({ 0.0f, 0.0f, 0.0f });
-    animationObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+    // 中央に配置する
+    sneakWalkObject_.SetPosition({ 0.0f, 0.0f, 0.0f });
+    sneakWalkObject_.SetRotation({ 0.0f, 3.14f, 0.0f });
+    sneakWalkObject_.SetScale({ 1.0f, 1.0f, 1.0f });
 
-    // Animation再生
-    animationObject_.PlayAnimation(true);
+    // アニメーションを再生する
+    sneakWalkObject_.PlayAnimation(true);
+
+    // -------------------------------------
+    // walk
+    // -------------------------------------
+
+    // モデルを読み込む
+    Model* walkModel = modelManager_->LoadModel("resources/human", "walk.gltf");
+    assert(walkModel != nullptr);
+
+    // オブジェクトを初期化する
+    walkObject_.Initialize(object3dCommon_);
+    walkObject_.SetModel(walkModel);
+
+    // 右側に配置する
+    walkObject_.SetPosition({ 3.0f, 0.0f, 0.0f });
+    walkObject_.SetRotation({ 0.0f, 3.14f, 0.0f });
+    walkObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+
+    // アニメーションを再生する
+    walkObject_.PlayAnimation(true);
 }
 
 // =====================================
@@ -293,10 +311,14 @@ void GameScene::Update() {
     // Object
     // -------------------------------------
 
-    terrainObject_.Update();
+    // simpleSkinを更新する
+    simpleSkinObject_.Update(viewMatrix, projectionMatrix);
 
-    // Animation付きモデル更新
-    animationObject_.Update(viewMatrix, projectionMatrix);
+    // sneakWalkを更新する
+    sneakWalkObject_.Update(viewMatrix, projectionMatrix);
+
+    // walkを更新する
+    walkObject_.Update(viewMatrix, projectionMatrix);
 
     // -------------------------------------
     // Billboard
@@ -325,6 +347,19 @@ void GameScene::Update() {
     billboardMatrix.m[3][2] = 0.0f;
 
     Matrix4x4 viewProjectionMatrix = Multiply(viewMatrix, projectionMatrix);
+
+    // -------------------------------------
+    // Skeleton
+    // -------------------------------------
+
+    // simpleSkinのSkeletonを描画する
+    DrawSkeletonDebug(simpleSkinObject_, viewProjectionMatrix, 0.15f);
+
+    // sneakWalkのSkeletonを描画する
+    DrawSkeletonDebug(sneakWalkObject_, viewProjectionMatrix, 0.025f);
+
+    // walkのSkeletonを描画する
+    DrawSkeletonDebug(walkObject_, viewProjectionMatrix, 0.025f);
 
     // -------------------------------------
     // Particle
@@ -642,14 +677,21 @@ void GameScene::Draw() {
         GetGPUVirtualAddress()
     );
 
-    // 地形描画
-    terrainObject_.Draw();
+    // -------------------------------------
+    // Object描画
+    // -------------------------------------
 
-    // Animation付きモデル描画
-    animationObject_.Draw();
+    // simpleSkinを描画する
+    simpleSkinObject_.Draw();
+
+    // sneakWalkを描画する
+    sneakWalkObject_.Draw();
+
+    // walkを描画する
+    walkObject_.Draw();
 
     // パーティクル描画
-    particleManager_->Draw();
+    //particleManager_->Draw();
 }
 
 // =====================================
@@ -657,11 +699,14 @@ void GameScene::Draw() {
 // =====================================
 void GameScene::Finalize() {
 
-    // Objectを解放
-    terrainObject_.Finalize();
+    // simpleSkinを解放する
+    simpleSkinObject_.Finalize();
 
-    // Animation付きモデル終了
-    animationObject_.Finalize();
+    // sneakWalkを解放する
+    sneakWalkObject_.Finalize();
+
+    // walkを解放する
+    walkObject_.Finalize();
 
     // GPU参照を解除
     cameraData_ = nullptr;

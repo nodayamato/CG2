@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/base/Math.h"
+#include "engine/3d/Skeleton.h"
 
 #include <d3d12.h>
 #include <wrl.h>
@@ -147,6 +148,33 @@ public:
         return isAnimationPlaying_;
     }
 
+    // -------------------------------------
+    // Skeleton
+    // -------------------------------------
+
+    /// <summary>
+    /// Skeletonを取得する
+    /// </summary>
+    /// <returns>ObjectのSkeleton</returns>
+    const Skeleton& GetSkeleton() const {
+        return skeleton_;
+    }
+
+    /// <summary>
+    /// Object自身のワールド行列を取得する
+    /// </summary>
+    /// <returns>Object自身の行列</returns>
+    const Matrix4x4& GetObjectWorldMatrix() const {
+        return objectWorldMatrix_;
+    }
+
+    /// <summary>
+    /// Jointのワールド行列を取得する
+    /// </summary>
+    /// <param name="jointIndex">Jointの番号</param>
+    /// <returns>Jointのワールド行列</returns>
+    Matrix4x4 GetJointWorldMatrix(int32_t jointIndex) const;
+
 private:
 
     // WVP用リソース作成
@@ -175,8 +203,14 @@ private:
     // オブジェクトごとのワールド行列
     Matrix4x4 worldMatrix_{};
 
+    // Object自身のワールド行列
+    Matrix4x4 objectWorldMatrix_{};
+
     // モデルのローカル行列
     Matrix4x4 modelLocalMatrix_{};
+
+    // Skeleton
+    Skeleton skeleton_{};
 
     // -------------------------------------
     // Animation

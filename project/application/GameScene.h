@@ -9,7 +9,6 @@
 #include "engine/3d/Camera.h"
 #include "engine/3d/DebugCamera.h"
 #include "engine/2d/Sprite.h"
-#include "engine/3d/PrimitiveObject.h"
 
 #include <d3d12.h>
 #include <wrl.h>
@@ -92,11 +91,14 @@ private:
     // Object
     // -------------------------------------
 
-	// 地形
-    Object3d terrainObject_;
+    // simpleSkinモデル
+    Object3d simpleSkinObject_;
 
-    // Animation付きモデル
-    Object3d animationObject_;
+    // sneakWalkモデル
+    Object3d sneakWalkObject_;
+
+    // walkモデル
+    Object3d walkObject_;
 
     // -------------------------------------
     // Particle

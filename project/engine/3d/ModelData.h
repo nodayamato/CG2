@@ -45,6 +45,9 @@ struct ModelData {
 
     // Animation
     Animation animation;
+
+    // 骨格付きMeshか
+    bool hasSkin = false;
 };
 
 /// <summary>

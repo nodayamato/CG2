@@ -21,21 +21,6 @@ struct Vector4 {
 	float w;
 };
 
-// クォータニオン
-struct Quaternion {
-	float x;
-	float y;
-	float z;
-	float w;
-};
-
-// クォータニオンを使用した変換情報
-struct QuaternionTransform {
-	Vector3 scale;
-	Quaternion rotate;
-	Vector3 translate;
-};
-
 // 頂点データ
 struct VertexData {
 	Vector4 position;
@@ -123,11 +108,47 @@ struct TransformationMatrix {
 	Matrix4x4 WorldInverseTranspose;
 };
 
-// 3Dオブジェクトの変換情報
-struct Transform {
+// =====================================
+// Transform
+// =====================================
+
+// Euler角による変換情報
+struct EulerTransform {
 	Vector3 scale;
 	Vector3 rotate;
 	Vector3 translate;
+};
+
+// 既存のTransformとの互換性
+using Transform = EulerTransform;
+
+// Quaternion
+struct Quaternion {
+	float x = 0.0f;
+	float y = 0.0f;
+	float z = 0.0f;
+	float w = 1.0f;
+
+	/// <summary>
+	/// 単位Quaternionを作る
+	/// </summary>
+	Quaternion() = default;
+
+	/// <summary>
+	/// Quaternionを作る
+	/// </summary>
+	/// <param name="x">X成分</param>
+	/// <param name="y">Y成分</param>
+	/// <param name="z">Z成分</param>
+	/// <param name="w">W成分</param>
+	Quaternion(float x, float y, float z, float w) : x(x), y(y), z(z), w(w) {}
+};
+
+// Quaternionによる変換情報
+struct QuaternionTransform {
+	Vector3 scale = { 1.0f, 1.0f, 1.0f };
+	Quaternion rotate{};
+	Vector3 translate{};
 };
 
 // パーティクルの情報
