@@ -6,6 +6,94 @@
 
 #include <cassert>
 #include <cstdint>
+#include <cmath>
+#include <algorithm>
+
+/// <summary>
+/// 指定した時刻のVector3を計算する
+/// </summary>
+/// <param name="keyframes">Keyframeの配列</param>
+/// <param name="time">現在の再生時間</param>
+/// <param name="defaultValue">Keyframeがない場合の値</param>
+/// <returns>補間されたVector3</returns>
+static Vector3 CalculateValue(const std::vector<KeyframeVector3>& keyframes, float time, const Vector3& defaultValue) {
+
+    // Keyframeが存在しない場合
+    if (keyframes.empty()) {
+        return defaultValue;
+    }
+
+    // 最初のKeyframeより前の場合
+    if (keyframes.size() == 1 || time <= keyframes.front().time) {
+        return keyframes.front().value;
+    }
+
+    // -------------------------------------
+    // Keyframe間を補間
+    // -------------------------------------
+
+    for (size_t index = 0; index + 1 < keyframes.size(); ++index) {
+
+        const auto& start = keyframes[index];
+        const auto& end = keyframes[index + 1];
+
+        // 現在時刻がKeyframe間にあるか
+        if (start.time <= time && time < end.time) {
+
+            // 補間率を計算
+            float t = (time - start.time) / (end.time - start.time);
+
+            // 線形補間
+            return Lerp(start.value, end.value, t);
+        }
+    }
+
+    // 最後のKeyframeを返す
+    return keyframes.back().value;
+}
+
+/// <summary>
+/// 指定した時刻のクォータニオンを計算する
+/// </summary>
+/// <param name="keyframes">Keyframeの配列</param>
+/// <param name="time">現在の再生時間</param>
+/// <param name="defaultValue">Keyframeがない場合の値</param>
+/// <returns>補間されたクォータニオン</returns>
+static Quaternion CalculateValue(const std::vector<KeyframeQuaternion>& keyframes, float time, const Quaternion& defaultValue) {
+
+    // Keyframeが存在しない場合
+    if (keyframes.empty()) {
+        return defaultValue;
+    }
+
+    // 最初のKeyframeより前の場合
+    if (keyframes.size() == 1 || time <= keyframes.front().time) {
+        return keyframes.front().value;
+    }
+
+    // -------------------------------------
+    // Keyframe間を補間
+    // -------------------------------------
+
+    for (size_t index = 0; index + 1 < keyframes.size(); ++index) {
+
+        const auto& start = keyframes[index];
+        const auto& end = keyframes[index + 1];
+
+        // 現在時刻がKeyframe間にあるか
+        if (start.time <= time && time < end.time) {
+
+            // 補間率を計算
+            float t = (time - start.time) / (end.time - start.time);
+
+            // 球面線形補間
+            return Slerp(start.value, end.value, t);
+        }
+    }
+
+    // 最後のKeyframeを返す
+    return keyframes.back().value;
+}
 
 // =====================================
 // 初期化
@@ -34,9 +122,10 @@ void Object3d::Initialize(
     CreateTransformationMatrixResource();
 }
 
-// =====================================
-// モデル設定
-// =====================================
+/// <summary>
+/// モデルを設定する
+/// </summary>
+/// <param name="model">設定するモデル</param>
 void Object3d::SetModel(Model* model) {
 
     assert(model != nullptr);
@@ -44,8 +133,15 @@ void Object3d::SetModel(Model* model) {
     // モデルへのポインタを保持
     model_ = model;
 
-    // モデルのルートNodeのローカル行列を取得
+    // モデルのローカル行列を取得
     modelLocalMatrix_ = model_->GetModelData().rootNode.localMatrix;
+
+    // -------------------------------------
+    // Animation初期化
+    // -------------------------------------
+
+    animationTime_ = 0.0f;
+    isAnimationPlaying_ = false;
 }
 
 // =====================================
@@ -111,14 +207,19 @@ void Object3d::Update() {
     );
 }
 
-// =====================================
-// 更新
-// =====================================
+/// <summary>
+/// オブジェクトを更新する
+/// </summary>
+/// <param name="viewMatrix">ビュー行列</param>
+/// <param name="projectionMatrix">射影行列</param>
 void Object3d::Update(
     const Matrix4x4& viewMatrix,
     const Matrix4x4& projectionMatrix
 ) {
     assert(transformationMatrixData_ != nullptr);
+
+    // Animation更新
+    UpdateAnimation();
 
     // ---------------------------------
     // Transformからワールド行列を作成
@@ -255,4 +356,121 @@ void Object3d::Finalize() {
     // 所有していないポインタを解除
     model_ = nullptr;
     object3dCommon_ = nullptr;
+}
+
+/// <summary>
+/// Animationを再生する
+/// </summary>
+/// <param name="loop">ループ再生するか</param>
+void Object3d::PlayAnimation(bool loop) {
+
+    // モデルが存在しない場合
+    if (model_ == nullptr) {
+        return;
+    }
+
+    const Animation& animation = model_->GetModelData().animation;
+
+    // Animationが存在しない場合
+    if (animation.duration <= 0.0f) {
+        return;
+    }
+
+    // -------------------------------------
+    // 再生設定
+    // -------------------------------------
+
+    animationTime_ = 0.0f;
+    isAnimationLoop_ = loop;
+    isAnimationPlaying_ = true;
+}
+
+/// <summary>
+/// Animationを停止する
+/// </summary>
+void Object3d::StopAnimation() {
+
+    isAnimationPlaying_ = false;
+}
+
+/// <summary>
+/// Animationを更新する
+/// </summary>
+void Object3d::UpdateAnimation() {
+
+    // モデルが存在しない、または停止中の場合
+    if (model_ == nullptr || !isAnimationPlaying_) {
+        return;
+    }
+
+    const ModelData& modelData = model_->GetModelData();
+    const Animation& animation = modelData.animation;
+
+    // Animationが存在しない場合
+    if (animation.duration <= 0.0f) {
+        return;
+    }
+
+    // -------------------------------------
+    // 再生時間を更新
+    // -------------------------------------
+
+    animationTime_ += kAnimationDeltaTime_ * animationSpeed_;
+
+    // ループ再生
+    if (isAnimationLoop_) {
+
+        animationTime_ = std::fmod(animationTime_, animation.duration);
+
+        if (animationTime_ < 0.0f) {
+            animationTime_ += animation.duration;
+        }
+
+    }
+    else {
+
+        // Animationの最後まで再生した場合
+        if (animationTime_ >= animation.duration) {
+
+            animationTime_ = animation.duration;
+            isAnimationPlaying_ = false;
+        }
+
+        animationTime_ = (std::max)(animationTime_, 0.0f);
+    }
+
+    // -------------------------------------
+    // NodeAnimationを取得
+    // -------------------------------------
+
+    auto it = animation.nodeAnimations.find(modelData.rootNode.name);
+
+    // NodeAnimationが存在しない場合
+    if (it == animation.nodeAnimations.end()) {
+        return;
+    }
+
+    const NodeAnimation& nodeAnimation = it->second;
+
+    // Nodeの初期Transformを取得
+    QuaternionTransform transform = modelData.rootNode.transform;
+
+    // -------------------------------------
+    // Keyframeを補間
+    // -------------------------------------
+
+    // 移動
+    transform.translate = CalculateValue(nodeAnimation.translate, animationTime_, transform.translate);
+
+    // 回転
+    transform.rotate = CalculateValue(nodeAnimation.rotate, animationTime_, transform.rotate);
+
+    // 拡縮
+    transform.scale = CalculateValue(nodeAnimation.scale, animationTime_, transform.scale);
+
+    // -------------------------------------
+    // ローカル行列を更新
+    // -------------------------------------
+
+    modelLocalMatrix_ = MakeAffineMatrix(transform);
 }

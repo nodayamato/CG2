@@ -95,6 +95,9 @@ private:
 	// 地形
     Object3d terrainObject_;
 
+    // Animation付きモデル
+    Object3d animationObject_;
+
     // -------------------------------------
     // Particle
     // -------------------------------------

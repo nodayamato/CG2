@@ -220,6 +220,25 @@ void GameScene::Initialize() {
     terrainObject_.SetRotation({ 0.0f, -1.57f, 0.0f });
     // 地形を大きくする
     terrainObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+
+    // -------------------------------------
+    // Animation
+    // -------------------------------------
+
+    // Animation付きモデルを読み込む
+    Model* animationModel = modelManager_->LoadModel("resources", "animatedCube.glb");
+
+    // オブジェクト初期化
+    animationObject_.Initialize(object3dCommon_);
+    animationObject_.SetModel(animationModel);
+
+    // Transform設定
+    animationObject_.SetPosition({ 0.0f, 2.0f, 0.0f });
+    animationObject_.SetRotation({ 0.0f, 0.0f, 0.0f });
+    animationObject_.SetScale({ 1.0f, 1.0f, 1.0f });
+
+    // Animation再生
+    animationObject_.PlayAnimation(true);
 }
 
 // =====================================
@@ -275,6 +294,9 @@ void GameScene::Update() {
     // -------------------------------------
 
     terrainObject_.Update();
+
+    // Animation付きモデル更新
+    animationObject_.Update(viewMatrix, projectionMatrix);
 
     // -------------------------------------
     // Billboard
@@ -623,6 +645,9 @@ void GameScene::Draw() {
     // 地形描画
     terrainObject_.Draw();
 
+    // Animation付きモデル描画
+    animationObject_.Draw();
+
     // パーティクル描画
     particleManager_->Draw();
 }
@@ -634,6 +659,9 @@ void GameScene::Finalize() {
 
     // Objectを解放
     terrainObject_.Finalize();
+
+    // Animation付きモデル終了
+    animationObject_.Finalize();
 
     // GPU参照を解除
     cameraData_ = nullptr;

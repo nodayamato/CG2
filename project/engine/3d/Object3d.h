@@ -108,10 +108,54 @@ public:
         return model_;
     }
 
+    // -------------------------------------
+    // Animation
+    // -------------------------------------
+
+    /// <summary>
+    /// Animationを再生する
+    /// </summary>
+    /// <param name="loop">ループ再生するか</param>
+    void PlayAnimation(bool loop = true);
+
+    /// <summary>
+    /// Animationを停止する
+    /// </summary>
+    void StopAnimation();
+
+    /// <summary>
+    /// Animationの再生速度を設定する
+    /// </summary>
+    /// <param name="speed">再生速度</param>
+    void SetAnimationSpeed(float speed) {
+        animationSpeed_ = speed;
+    }
+
+    /// <summary>
+    /// Animationの再生時間を取得する
+    /// </summary>
+    /// <returns>現在の再生時間</returns>
+    float GetAnimationTime() const {
+        return animationTime_;
+    }
+
+    /// <summary>
+    /// Animationの再生状態を取得する
+    /// </summary>
+    /// <returns>再生中かどうか</returns>
+    bool IsAnimationPlaying() const {
+        return isAnimationPlaying_;
+    }
+
 private:
 
     // WVP用リソース作成
     void CreateTransformationMatrixResource();
+
+    /// <summary>
+    /// Animationを更新する
+    /// </summary>
+    void UpdateAnimation();
 
 private:
 
@@ -133,6 +177,25 @@ private:
 
     // モデルのローカル行列
     Matrix4x4 modelLocalMatrix_{};
+
+    // -------------------------------------
+    // Animation
+    // -------------------------------------
+
+    // 再生時間
+    float animationTime_ = 0.0f;
+
+    // 再生速度
+    float animationSpeed_ = 1.0f;
+
+    // 再生状態
+    bool isAnimationPlaying_ = false;
+
+    // ループ再生
+    bool isAnimationLoop_ = true;
+
+    // 1フレームの時間
+    const float kAnimationDeltaTime_ = 1.0f / 60.0f;
 
     // WVP用GPUリソース
     Microsoft::WRL::ComPtr<ID3D12Resource>

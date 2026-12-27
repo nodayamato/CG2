@@ -20,66 +20,160 @@ Node ReadNode(aiNode* node) {
 
 	Node result{};
 
-	// ------------------------------
-	// LocalMatrixを取得
-	// ------------------------------
-	aiMatrix4x4 aiLocalMatrix = node->mTransformation;
+	// -------------------------------------
+	// Transformを取得
+	// -------------------------------------
 
-	// Assimpは列ベクトル形式なので
-	// DirectX用の行ベクトル形式へ転置
-	aiLocalMatrix.Transpose();
+	aiVector3D scale;
+	aiQuaternion rotate;
+	aiVector3D translate;
 
-	// ------------------------------
-	// Matrix4x4へ変換
-	// ------------------------------
-	result.localMatrix.m[0][0] = aiLocalMatrix.a1;
-	result.localMatrix.m[0][1] = aiLocalMatrix.a2;
-	result.localMatrix.m[0][2] = aiLocalMatrix.a3;
-	result.localMatrix.m[0][3] = aiLocalMatrix.a4;
+	// Nodeの行列を拡縮・回転・移動に分解
+	node->mTransformation.Decompose(scale, rotate, translate);
 
-	result.localMatrix.m[1][0] = aiLocalMatrix.b1;
-	result.localMatrix.m[1][1] = aiLocalMatrix.b2;
-	result.localMatrix.m[1][2] = aiLocalMatrix.b3;
-	result.localMatrix.m[1][3] = aiLocalMatrix.b4;
+	// 拡縮
+	result.transform.scale = { scale.x, scale.y, scale.z };
 
-	result.localMatrix.m[2][0] = aiLocalMatrix.c1;
-	result.localMatrix.m[2][1] = aiLocalMatrix.c2;
-	result.localMatrix.m[2][2] = aiLocalMatrix.c3;
-	result.localMatrix.m[2][3] = aiLocalMatrix.c4;
+	// 回転
+	result.transform.rotate = { rotate.x, -rotate.y, -rotate.z, rotate.w };
 
-	result.localMatrix.m[3][0] = aiLocalMatrix.d1;
-	result.localMatrix.m[3][1] = aiLocalMatrix.d2;
-	result.localMatrix.m[3][2] = aiLocalMatrix.d3;
-	result.localMatrix.m[3][3] = aiLocalMatrix.d4;
+	// 移動
+	result.transform.translate = { -translate.x, translate.y, translate.z };
 
-	// ------------------------------
-	// Node名
-	// ------------------------------
+	// ローカル行列を作成
+	result.localMatrix = MakeAffineMatrix(result.transform);
+
+	// -------------------------------------
+	// Node情報
+	// -------------------------------------
+
+	// Node名を取得
 	result.name = node->mName.C_Str();
 
-	// ------------------------------
 	// 子Nodeの数だけ確保
-	// ------------------------------
-	result.children.resize(
-		node->mNumChildren
-	);
+	result.children.resize(node->mNumChildren);
 
-	// ------------------------------
 	// 子Nodeを再帰的に解析
-	// ------------------------------
-	for (
-		uint32_t childIndex = 0;
-		childIndex < node->mNumChildren;
-		++childIndex
-		) {
-
-		result.children[childIndex] =
-			ReadNode(
-				node->mChildren[childIndex]
-			);
+	for (uint32_t index = 0; index < node->mNumChildren; ++index) {
+		result.children[index] = ReadNode(node->mChildren[index]);
 	}
 
 	return result;
+}
+
+/// <summary>
+/// AssimpからAnimationを読み込む
+/// </summary>
+/// <param name="scene">読み込んだAssimpのシーン</param>
+/// <returns>Animationデータ</returns>
+static Animation ReadAnimation(const aiScene* scene) {
+
+	Animation animation{};
+
+	// Animationが存在しない場合
+	if (!scene->HasAnimations()) {
+		return animation;
+	}
+
+	// 最初のAnimationを取得
+	const aiAnimation* animationAssimp = scene->mAnimations[0];
+
+	// -------------------------------------
+	// Animationの長さを取得
+	// -------------------------------------
+
+	double ticksPerSecond = animationAssimp->mTicksPerSecond;
+
+	// Tick数が設定されていない場合
+	if (ticksPerSecond <= 0.0) {
+		ticksPerSecond = 25.0;
+	}
+
+	// Tickから秒に変換
+	animation.duration = static_cast<float>(animationAssimp->mDuration / ticksPerSecond);
+
+	// -------------------------------------
+	// NodeAnimationを読み込む
+	// -------------------------------------
+
+	for (uint32_t index = 0; index < animationAssimp->mNumChannels; ++index) {
+
+		const aiNodeAnim* nodeAnimationAssimp = animationAssimp->mChannels[index];
+
+		NodeAnimation& nodeAnimation = animation.nodeAnimations[nodeAnimationAssimp->mNodeName.C_Str()];
+
+		// -------------------------------------
+		// 移動
+		// -------------------------------------
+
+		for (uint32_t i = 0; i < nodeAnimationAssimp->mNumPositionKeys; ++i) {
+
+			const aiVectorKey& keyAssimp = nodeAnimationAssimp->mPositionKeys[i];
+
+			KeyframeVector3 keyframe{};
+
+			// 時刻を秒に変換
+			keyframe.time = static_cast<float>(keyAssimp.mTime / ticksPerSecond);
+
+			// 座標系を変換
+			keyframe.value = {
+				-keyAssimp.mValue.x,
+				keyAssimp.mValue.y,
+				keyAssimp.mValue.z
+			};
+
+			nodeAnimation.translate.push_back(keyframe);
+		}
+
+		// -------------------------------------
+		// 回転
+		// -------------------------------------
+
+		for (uint32_t i = 0; i < nodeAnimationAssimp->mNumRotationKeys; ++i) {
+
+			const aiQuatKey& keyAssimp = nodeAnimationAssimp->mRotationKeys[i];
+
+			KeyframeQuaternion keyframe{};
+
+			// 時刻を秒に変換
+			keyframe.time = static_cast<float>(keyAssimp.mTime / ticksPerSecond);
+
+			// 座標系を変換
+			keyframe.value = {
+				keyAssimp.mValue.x,
+				-keyAssimp.mValue.y,
+				-keyAssimp.mValue.z,
+				keyAssimp.mValue.w
+			};
+
+			nodeAnimation.rotate.push_back(keyframe);
+		}
+
+		// -------------------------------------
+		// 拡縮
+		// -------------------------------------
+
+		for (uint32_t i = 0; i < nodeAnimationAssimp->mNumScalingKeys; ++i) {
+
+			const aiVectorKey& keyAssimp = nodeAnimationAssimp->mScalingKeys[i];
+
+			KeyframeVector3 keyframe{};
+
+			// 時刻を秒に変換
+			keyframe.time = static_cast<float>(keyAssimp.mTime / ticksPerSecond);
+
+			// 拡縮情報を取得
+			keyframe.value = {
+				keyAssimp.mValue.x,
+				keyAssimp.mValue.y,
+				keyAssimp.mValue.z
+			};
+
+			nodeAnimation.scale.push_back(keyframe);
+		}
+	}
+
+	return animation;
 }
 
 /// <summary>
@@ -140,13 +234,15 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 	// Meshが存在することを確認
 	assert(scene->HasMeshes());
 
-	// ------------------------------
+	// -------------------------------------
+	// Node・Animation読み込み
+	// -------------------------------------
+
 	// RootNodeを解析
-	// ------------------------------
-	modelData.rootNode =
-		ReadNode(
-			scene->mRootNode
-		);
+	modelData.rootNode = ReadNode(scene->mRootNode);
+
+	// Animationを読み込む
+	modelData.animation = ReadAnimation(scene);
 
 	// =====================================
 	// Meshを解析する

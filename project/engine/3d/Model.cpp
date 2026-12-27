@@ -52,13 +52,19 @@ void Model::Initialize(
     // ---------------------------------
     CreateMaterialResource();
 
-    // ---------------------------------
+    // -------------------------------------
     // テクスチャ読み込み
-    // ---------------------------------
-    textureIndex_ =
-        textureManager_->LoadTexture(
-            modelData_.material.textureFilePath
-        );
+    // -------------------------------------
+    
+    // テクスチャが設定されていない場合
+    if (modelData_.material.textureFilePath.empty()) {
+
+        // 白色のテクスチャを使用
+        modelData_.material.textureFilePath = "resources/uvChecker.png";
+    }
+
+    // テクスチャを読み込む
+    textureIndex_ = textureManager_->LoadTexture(modelData_.material.textureFilePath);
 }
 
 // =====================================

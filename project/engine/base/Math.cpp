@@ -386,3 +386,156 @@ Matrix4x4 MakeOrthographicMatrix(
 
 	return result;
 }
+
+/// <summary>
+/// Vector3の線形補間
+/// </summary>
+/// <param name="v1">補間開始値</param>
+/// <param name="v2">補間終了値</param>
+/// <param name="t">補間率</param>
+/// <returns>補間結果</returns>
+Vector3 Lerp(const Vector3& v1, const Vector3& v2, float t) {
+
+	return {
+		v1.x + (v2.x - v1.x) * t,
+		v1.y + (v2.y - v1.y) * t,
+		v1.z + (v2.z - v1.z) * t
+	};
+}
+
+/// <summary>
+/// クォータニオンを正規化する
+/// </summary>
+/// <param name="q">正規化するクォータニオン</param>
+/// <returns>正規化されたクォータニオン</returns>
+Quaternion Normalize(const Quaternion& q) {
+
+	// クォータニオンの長さを計算
+	float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+
+	// 長さが0の場合は単位クォータニオンを返す
+	if (length == 0.0f) {
+		return { 0.0f, 0.0f, 0.0f, 1.0f };
+	}
+
+	return { q.x / length, q.y / length, q.z / length, q.w / length };
+}
+
+/// <summary>
+/// クォータニオンの球面線形補間
+/// </summary>
+/// <param name="q1">補間開始値</param>
+/// <param name="q2">補間終了値</param>
+/// <param name="t">補間率</param>
+/// <returns>補間結果</returns>
+Quaternion Slerp(const Quaternion& q1, const Quaternion& q2, float t) {
+
+	// -------------------------------------
+	// クォータニオンを正規化
+	// -------------------------------------
+
+	Quaternion start = Normalize(q1);
+	Quaternion end = Normalize(q2);
+
+	// 内積を計算
+	float dot = start.x * end.x + start.y * end.y + start.z * end.z + start.w * end.w;
+
+	// 最短方向に回転させる
+	if (dot < 0.0f) {
+		end = { -end.x, -end.y, -end.z, -end.w };
+		dot = -dot;
+	}
+
+	// -------------------------------------
+	// 回転角度が小さい場合
+	// -------------------------------------
+
+	if (dot > 0.9995f) {
+
+		Quaternion result = {
+			start.x + (end.x - start.x) * t,
+			start.y + (end.y - start.y) * t,
+			start.z + (end.z - start.z) * t,
+			start.w + (end.w - start.w) * t
+		};
+
+		return Normalize(result);
+	}
+
+	// -------------------------------------
+	// 球面線形補間
+	// -------------------------------------
+
+	// 補間に必要な角度を計算
+	float theta = std::acos(dot);
+	float sinTheta = std::sin(theta);
+
+	// 補間の重みを計算
+	float scale1 = std::sin((1.0f - t) * theta) / sinTheta;
+	float scale2 = std::sin(t * theta) / sinTheta;
+
+	Quaternion result = {
+		start.x * scale1 + end.x * scale2,
+		start.y * scale1 + end.y * scale2,
+		start.z * scale1 + end.z * scale2,
+		start.w * scale1 + end.w * scale2
+	};
+
+	return Normalize(result);
+}
+
+/// <summary>
+/// クォータニオンから回転行列を作成する
+/// </summary>
+/// <param name="q">回転情報</param>
+/// <returns>回転行列</returns>
+Matrix4x4 MakeRotateMatrix(const Quaternion& q) {
+
+	// クォータニオンを正規化
+	Quaternion n = Normalize(q);
+
+	float x = n.x;
+	float y = n.y;
+	float z = n.z;
+	float w = n.w;
+
+	Matrix4x4 result = MakeIdentity4x4();
+
+	// -------------------------------------
+	// 回転行列を作成
+	// -------------------------------------
+
+	result.m[0][0] = 1.0f - 2.0f * (y * y + z * z);
+	result.m[0][1] = 2.0f * (x * y + z * w);
+	result.m[0][2] = 2.0f * (x * z - y * w);
+
+	result.m[1][0] = 2.0f * (x * y - z * w);
+	result.m[1][1] = 1.0f - 2.0f * (x * x + z * z);
+	result.m[1][2] = 2.0f * (y * z + x * w);
+
+	result.m[2][0] = 2.0f * (x * z + y * w);
+	result.m[2][1] = 2.0f * (y * z - x * w);
+	result.m[2][2] = 1.0f - 2.0f * (x * x + y * y);
+
+	return result;
+}
+
+/// <summary>
+/// クォータニオンを使ったアフィン変換行列を作成する
+/// </summary>
+/// <param name="transform">変換情報</param>
+/// <returns>アフィン変換行列</returns>
+Matrix4x4 MakeAffineMatrix(const QuaternionTransform& transform) {
+
+	// 拡縮行列
+	Matrix4x4 scaleMatrix = MakeScaleMatrix(transform.scale);
+
+	// 回転行列
+	Matrix4x4 rotateMatrix = MakeRotateMatrix(transform.rotate);
+
+	// 平行移動行列
+	Matrix4x4 translateMatrix = MakeTranslateMatrix(transform.translate);
+
+	// 各行列を合成
+	return Multiply(Multiply(scaleMatrix, rotateMatrix), translateMatrix);
+}

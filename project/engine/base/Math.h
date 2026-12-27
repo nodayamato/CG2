@@ -21,6 +21,21 @@ struct Vector4 {
 	float w;
 };
 
+// クォータニオン
+struct Quaternion {
+	float x;
+	float y;
+	float z;
+	float w;
+};
+
+// クォータニオンを使用した変換情報
+struct QuaternionTransform {
+	Vector3 scale;
+	Quaternion rotate;
+	Vector3 translate;
+};
+
 // 頂点データ
 struct VertexData {
 	Vector4 position;
@@ -45,9 +60,7 @@ struct Material {
 	Matrix4x4 uvTransform;
 };
 
-// -----------------
 // GPUへ送るCamera情報
-// -----------------
 struct CameraForGPU {
 	Vector3 worldPosition;
 	// 16byte境界合わせ
@@ -172,3 +185,46 @@ Matrix4x4 MakePerspectiveFovMatrix(float fovY, float aspectRatio, float nearClip
 
 // 正射影行列を作成する
 Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip);
+
+// -------------------------------------
+// Animation用計算
+// -------------------------------------
+
+/// <summary>
+/// Vector3の線形補間
+/// </summary>
+/// <param name="v1">補間開始値</param>
+/// <param name="v2">補間終了値</param>
+/// <param name="t">補間率</param>
+/// <returns>補間結果</returns>
+Vector3 Lerp(const Vector3& v1, const Vector3& v2, float t);
+
+/// <summary>
+/// クォータニオンを正規化する
+/// </summary>
+/// <param name="q">正規化するクォータニオン</param>
+/// <returns>正規化されたクォータニオン</returns>
+Quaternion Normalize(const Quaternion& q);
+
+/// <summary>
+/// クォータニオンの球面線形補間
+/// </summary>
+/// <param name="q1">補間開始値</param>
+/// <param name="q2">補間終了値</param>
+/// <param name="t">補間率</param>
+/// <returns>補間結果</returns>
+Quaternion Slerp(const Quaternion& q1, const Quaternion& q2, float t);
+
+/// <summary>
+/// クォータニオンから回転行列を作成する
+/// </summary>
+/// <param name="q">回転情報</param>
+/// <returns>回転行列</returns>
+Matrix4x4 MakeRotateMatrix(const Quaternion& q);
+
+/// <summary>
+/// クォータニオンを使ったアフィン変換行列を作成する
+/// </summary>
+/// <param name="transform">変換情報</param>
+/// <returns>アフィン変換行列</returns>
+Matrix4x4 MakeAffineMatrix(const QuaternionTransform& transform);
