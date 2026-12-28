@@ -2,6 +2,7 @@
 
 #include "engine/base/Math.h"
 #include "engine/3d/Skeleton.h"
+#include "engine/3d/SkinCluster.h"
 
 #include <d3d12.h>
 #include <wrl.h>
@@ -211,6 +212,9 @@ private:
 
     // Skeleton
     Skeleton skeleton_{};
+
+    // ObjectごとのSkinCluster
+    SkinCluster skinCluster_{};
 
     // -------------------------------------
     // Animation

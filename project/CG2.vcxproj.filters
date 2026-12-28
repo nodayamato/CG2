@@ -135,6 +135,9 @@
     <ClCompile Include="engine\3d\SkeletonDebugDraw.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="engine\3d\SkinCluster.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\base\ConvertString.h">
@@ -263,6 +266,9 @@
     <ClInclude Include="engine\3d\SkeletonDebugDraw.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="engine\3d\SkinCluster.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="resources\shaders\3d\Object3d.PS.hlsl">
@@ -283,6 +289,7 @@
     <FxCompile Include="resources\shaders\2d\Sprite.VS.hlsl">
       <Filter>リソース ファイル</Filter>
     </FxCompile>
+    <FxCompile Include="resources\shaders\3d\SkinningObject3d.VS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">

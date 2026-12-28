@@ -298,14 +298,21 @@ void GameScene::Update() {
         camera_.Update();
     }
 
-    cameraData_->worldPosition =
-        camera_.GetTranslate();
+    // DebugCameraを使用している場合
+    if (useDebugCamera_) {
 
-    Matrix4x4 viewMatrix =
-        camera_.GetViewMatrix();
+        // DebugCameraの座標を設定する
+        cameraData_->worldPosition = debugCamera_.GetWorldPosition();
+    }
+    else {
 
-    Matrix4x4 projectionMatrix =
-        camera_.GetProjectionMatrix();
+        // 通常Cameraの座標を設定する
+        cameraData_->worldPosition = camera_.GetTranslate();
+    }
+
+    Matrix4x4 viewMatrix = camera_.GetViewMatrix();
+
+    Matrix4x4 projectionMatrix = camera_.GetProjectionMatrix();
 
     // -------------------------------------
     // Object

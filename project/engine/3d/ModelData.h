@@ -7,6 +7,7 @@
 #include <vector>
 #include <string>
 #include <cstdint>
+#include <map>
 
 // =====================================
 // Node情報
@@ -31,6 +32,22 @@ struct Node {
 };
 
 // =====================================
+// Skinning用データ
+// =====================================
+
+// 頂点ごとのWeight
+struct VertexWeightData {
+    float weight;
+    uint32_t vertexIndex;
+};
+
+// JointごとのWeight
+struct JointWeightData {
+    Matrix4x4 inverseBindPoseMatrix{};
+    std::vector<VertexWeightData> vertexWeights;
+};
+
+// =====================================
 // モデルデータ
 // =====================================
 struct ModelData {
@@ -40,6 +57,9 @@ struct ModelData {
 
     // Indexデータ
     std::vector<uint32_t> indices;
+
+    // JointごとのSkinning情報
+    std::map<std::string, JointWeightData> skinClusterData;
 
     // Material
     MaterialData material;

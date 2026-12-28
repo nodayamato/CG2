@@ -23,6 +23,12 @@ public:
         BlendMode blendMode = kBlendModeNormal
     );
 
+    /// <summary>
+    /// Skinning用PSOに切り替える
+    /// </summary>
+    /// <param name="useSkinning">Skinningを使用するか</param>
+    void SetSkinningPipeline(bool useSkinning);
+
     // 終了処理
     void Finalize();
 
@@ -58,12 +64,17 @@ private:
     Camera* defaultCamera_ = nullptr;
 
     // RootSignature
-    Microsoft::WRL::ComPtr<ID3D12RootSignature>
-        rootSignature_;
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
 
     // ブレンドモードごとのPSO
     std::array<
         Microsoft::WRL::ComPtr<ID3D12PipelineState>,
         kCountOfBlendMode
     > graphicsPipelineStates_;
+
+    // Skinning用PSO
+    std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, kCountOfBlendMode> skinningPipelineStates_{};
+
+    // 現在のブレンドモード
+    BlendMode activeBlendMode_ = kBlendModeNormal;
 };

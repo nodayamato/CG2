@@ -59,7 +59,7 @@ void Model::Initialize(
     if (modelData_.material.textureFilePath.empty()) {
 
         // 白色のテクスチャを使用
-        modelData_.material.textureFilePath = "resources/uvChecker.png";
+        modelData_.material.textureFilePath = "resources/white.png";
     }
 
     // テクスチャを読み込む

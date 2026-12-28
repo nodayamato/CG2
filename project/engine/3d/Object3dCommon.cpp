@@ -1,9 +1,11 @@
 #include "engine/3d/Object3dCommon.h"
 #include "engine/base/DirectXCommon.h"
 #include "engine/base/Logger.h"
+#include "engine/3d/SkinCluster.h"
 
 #include <cassert>
 #include <cstdint>
+#include <cstddef>
 
 // =====================================
 // 初期化
@@ -28,73 +30,61 @@ void Object3dCommon::CreateRootSignature() {
     assert(device != nullptr);
 
     D3D12_ROOT_SIGNATURE_DESC desc{};
-    desc.Flags =
-        D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
     // ---------------------------------
     // RootParameter
     // ---------------------------------
 
-    D3D12_ROOT_PARAMETER rootParameters[7]{};
+    D3D12_ROOT_PARAMETER rootParameters[8]{};
 
     // Material b0 (PS)
-    rootParameters[0].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParameters[0].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[0].Descriptor.ShaderRegister = 0;
 
     // WVP b0 (VS)
-    rootParameters[1].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParameters[1].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_VERTEX;
+    rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     rootParameters[1].Descriptor.ShaderRegister = 0;
 
     // Texture t0 (PS)
     D3D12_DESCRIPTOR_RANGE textureRange{};
-    textureRange.RangeType =
-        D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    textureRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     textureRange.BaseShaderRegister = 0;
     textureRange.NumDescriptors = 1;
-    textureRange.OffsetInDescriptorsFromTableStart =
-        D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+    textureRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    rootParameters[2].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    rootParameters[2].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_PIXEL;
-    rootParameters[2].DescriptorTable.pDescriptorRanges =
-        &textureRange;
+    rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[2].DescriptorTable.pDescriptorRanges = &textureRange;
     rootParameters[2].DescriptorTable.NumDescriptorRanges = 1;
 
     // DirectionalLight b1 (PS)
-    rootParameters[3].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParameters[3].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[3].Descriptor.ShaderRegister = 1;
 
     // Camera b2 (PS)
-    rootParameters[4].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParameters[4].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[4].Descriptor.ShaderRegister = 2;
 
     // PointLight b3 (PS)
-    rootParameters[5].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParameters[5].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[5].Descriptor.ShaderRegister = 3;
 
     // SpotLight b4 (PS)
-    rootParameters[6].ParameterType =
-        D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParameters[6].ShaderVisibility =
-        D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[6].Descriptor.ShaderRegister = 4;
+
+    // MatrixPalette t0 (VS)
+    rootParameters[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    rootParameters[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    rootParameters[7].Descriptor.ShaderRegister = 0;
+    rootParameters[7].Descriptor.RegisterSpace = 0;
 
     desc.pParameters = rootParameters;
     desc.NumParameters = _countof(rootParameters);
@@ -180,8 +170,16 @@ void Object3dCommon::CreateGraphicsPipeline() {
         L"ps_6_0"
     );
 
+    // Skinning用頂点シェーダーを読み込む
+    auto skinningVertexShader = dxCommon_->CompileShader(
+        L"resources/shaders/3d/SkinningObject3d.VS.hlsl",
+        L"vs_6_0"
+    );
+
+    // シェーダーの読み込みを確認する
     assert(vertexShader != nullptr);
     assert(pixelShader != nullptr);
+    assert(skinningVertexShader != nullptr);
 
     // ---------------------------------
     // InputLayout
@@ -210,6 +208,39 @@ void Object3dCommon::CreateGraphicsPipeline() {
     D3D12_INPUT_LAYOUT_DESC inputLayout{};
     inputLayout.pInputElementDescs = inputElements;
     inputLayout.NumElements = _countof(inputElements);
+
+    // -------------------------------------
+    // Skinning用InputLayout
+    // -------------------------------------
+
+    // Skinning用の頂点情報を確保する
+    D3D12_INPUT_ELEMENT_DESC skinningInputElements[5]{};
+
+    // 通常の頂点情報をコピーする
+    for (uint32_t i = 0; i < 3; ++i) {
+        skinningInputElements[i] = inputElements[i];
+    }
+
+    // Weightの設定
+    skinningInputElements[3].SemanticName = "WEIGHT";
+    skinningInputElements[3].SemanticIndex = 0;
+    skinningInputElements[3].Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    skinningInputElements[3].InputSlot = 1;
+    skinningInputElements[3].AlignedByteOffset = static_cast<UINT>(offsetof(VertexInfluence, weights));
+    skinningInputElements[3].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+
+    // JointIndexの設定
+    skinningInputElements[4].SemanticName = "INDEX";
+    skinningInputElements[4].SemanticIndex = 0;
+    skinningInputElements[4].Format = DXGI_FORMAT_R32G32B32A32_SINT;
+    skinningInputElements[4].InputSlot = 1;
+    skinningInputElements[4].AlignedByteOffset = static_cast<UINT>(offsetof(VertexInfluence, jointIndices));
+    skinningInputElements[4].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+
+    // Skinning用InputLayoutを設定する
+    D3D12_INPUT_LAYOUT_DESC skinningInputLayout{};
+    skinningInputLayout.pInputElementDescs = skinningInputElements;
+    skinningInputLayout.NumElements = _countof(skinningInputElements);
 
     // ---------------------------------
     // Rasterizer
@@ -327,63 +358,124 @@ void Object3dCommon::CreateGraphicsPipeline() {
 
         psoDesc.BlendState = blend;
 
+        // -------------------------------------
+        // 通常描画用PSO
+        // -------------------------------------
+
+        // 通常描画用PSOを生成する
         HRESULT hr = device->CreateGraphicsPipelineState(
             &psoDesc,
-            IID_PPV_ARGS(
-                graphicsPipelineStates_[i].GetAddressOf()
-            )
+            IID_PPV_ARGS(graphicsPipelineStates_[i].GetAddressOf())
+        );
+
+        assert(SUCCEEDED(hr));
+
+        // -------------------------------------
+        // Skinning用PSO
+        // -------------------------------------
+
+        // 通常PSOの設定をコピーする
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC skinningDesc = psoDesc;
+
+        // InputLayoutを変更する
+        skinningDesc.InputLayout = skinningInputLayout;
+
+        // 頂点シェーダーを変更する
+        skinningDesc.VS = {
+            skinningVertexShader->GetBufferPointer(),
+            skinningVertexShader->GetBufferSize()
+        };
+
+        // Skinning用PSOを生成する
+        hr = device->CreateGraphicsPipelineState(
+            &skinningDesc,
+            IID_PPV_ARGS(skinningPipelineStates_[i].GetAddressOf())
         );
 
         assert(SUCCEEDED(hr));
     }
 }
 
-// =====================================
-// 3D共通描画設定
-// =====================================
-void Object3dCommon::CommonDraw(
-    BlendMode blendMode
-) {
+/// <summary>
+/// 3D描画前の共通設定を行う
+/// </summary>
+/// <param name="blendMode">ブレンドモード</param>
+void Object3dCommon::CommonDraw(BlendMode blendMode) {
+
     assert(dxCommon_ != nullptr);
+    assert(blendMode >= kBlendModeNone && blendMode < kCountOfBlendMode);
 
-    assert(
-        blendMode >= kBlendModeNone &&
-        blendMode < kCountOfBlendMode
-    );
-
-    ID3D12GraphicsCommandList* commandList =
-        dxCommon_->GetCommandList();
+    // コマンドリストを取得する
+    ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
 
     assert(commandList != nullptr);
 
-    commandList->SetGraphicsRootSignature(
-        rootSignature_.Get()
-    );
+    // RootSignatureを設定する
+    commandList->SetGraphicsRootSignature(rootSignature_.Get());
 
-    commandList->SetPipelineState(
-        graphicsPipelineStates_[blendMode].Get()
-    );
+    // 現在のブレンドモードを保存する
+    activeBlendMode_ = blendMode;
 
-    commandList->IASetPrimitiveTopology(
-        D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST
-    );
+    // 通常描画用PSOを設定する
+    SetSkinningPipeline(false);
+
+    // 三角形描画を設定する
+    commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 
-// =====================================
-// 終了処理
-// =====================================
+/// <summary>
+/// 描画用PSOを切り替える
+/// </summary>
+/// <param name="useSkinning">Skinningを使用するか</param>
+void Object3dCommon::SetSkinningPipeline(bool useSkinning) {
+
+    assert(dxCommon_ != nullptr);
+
+    // コマンドリストを取得する
+    ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
+
+    assert(commandList != nullptr);
+
+    // Skinningを使用する場合
+    if (useSkinning) {
+
+        // PSOが生成されているか確認する
+        assert(skinningPipelineStates_[activeBlendMode_] != nullptr);
+
+        // Skinning用PSOを設定する
+        commandList->SetPipelineState(skinningPipelineStates_[activeBlendMode_].Get());
+    }
+    else {
+
+        // PSOが生成されているか確認する
+        assert(graphicsPipelineStates_[activeBlendMode_] != nullptr);
+
+        // 通常描画用PSOを設定する
+        commandList->SetPipelineState(graphicsPipelineStates_[activeBlendMode_].Get());
+    }
+}
+
+/// <summary>
+/// 終了処理を行う
+/// </summary>
 void Object3dCommon::Finalize() {
 
-    // PSOを解放
+    // 通常描画用PSOを解放する
     for (auto& pipelineState : graphicsPipelineStates_) {
         pipelineState.Reset();
     }
 
-    // RootSignatureを解放
+    // Skinning用PSOを解放する
+    for (auto& pipelineState : skinningPipelineStates_) {
+        pipelineState.Reset();
+    }
+
+    // RootSignatureを解放する
     rootSignature_.Reset();
 
-    // DirectXCommonへの参照解除
+    // DirectXCommonへの参照を解除する
     dxCommon_ = nullptr;
 
+    // Cameraへの参照を解除する
     defaultCamera_ = nullptr;
 }

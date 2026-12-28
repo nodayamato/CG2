@@ -54,6 +54,10 @@ void Object3d::Initialize(
 void Object3d::SetModel(Model* model) {
 
     assert(model != nullptr);
+    assert(object3dCommon_ != nullptr);
+
+    // 以前のSkinClusterを解放する
+    FinalizeSkinCluster(skinCluster_);
 
     // モデルへのポインタを保持
     model_ = model;
@@ -66,6 +70,11 @@ void Object3d::SetModel(Model* model) {
 
     // Skeletonを作成する
     skeleton_ = CreateSkeleton(modelData.rootNode);
+
+    // 骨格付きモデルのSkinClusterを作成する
+    if (modelData.hasSkin) {
+        skinCluster_ = CreateSkinCluster(object3dCommon_->GetDxCommon(), skeleton_, modelData);
+    }
 
     // -------------------------------------
     // Animation初期化
@@ -80,17 +89,14 @@ void Object3d::SetModel(Model* model) {
 // =====================================
 void Object3d::CreateTransformationMatrixResource() {
 
-    DirectXCommon* dxCommon =
-        object3dCommon_->GetDxCommon();
+    DirectXCommon* dxCommon = object3dCommon_->GetDxCommon();
 
     assert(dxCommon != nullptr);
 
     // ConstantBufferは256バイト単位で確保
-    const size_t bufferSize =
-        (sizeof(TransformationMatrix) + 255) & ~size_t(255);
+    const size_t bufferSize = (sizeof(TransformationMatrix) + 255) & ~size_t(255);
 
-    transformationMatrixResource_ =
-        dxCommon->CreateBufferResource(bufferSize);
+    transformationMatrixResource_ = dxCommon->CreateBufferResource(bufferSize);
 
     assert(transformationMatrixResource_ != nullptr);
 
@@ -107,14 +113,11 @@ void Object3d::CreateTransformationMatrixResource() {
     assert(SUCCEEDED(hr));
 
     // 初期値
-    transformationMatrixData_->WVP =
-        MakeIdentity4x4();
+    transformationMatrixData_->WVP = MakeIdentity4x4();
 
-    transformationMatrixData_->World =
-        MakeIdentity4x4();
+    transformationMatrixData_->World = MakeIdentity4x4();
 
-    transformationMatrixData_->WorldInverseTranspose =
-        MakeIdentity4x4();
+    transformationMatrixData_->WorldInverseTranspose = MakeIdentity4x4();
 }
 
 // =====================================
@@ -125,8 +128,7 @@ void Object3d::Update() {
     assert(object3dCommon_ != nullptr);
 
     // 共通Cameraを取得
-    Camera* camera =
-        object3dCommon_->GetDefaultCamera();
+    Camera* camera = object3dCommon_->GetDefaultCamera();
 
     assert(camera != nullptr);
 
@@ -151,6 +153,11 @@ void Object3d::Update(
 
     // Animation更新
     UpdateAnimation();
+
+    // Skeletonの更新後にMatrixPaletteを更新する
+    if (skinCluster_.paletteResource != nullptr) {
+        UpdateSkinCluster(skinCluster_, skeleton_);
+    }
 
     // -------------------------------------
     // Transformからワールド行列を作成
@@ -250,19 +257,35 @@ void Object3d::BindTransformationMatrix() {
     );
 }
 
-// =====================================
-// 描画
-// =====================================
+/// <summary>
+/// オブジェクトを描画する
+/// </summary>
 void Object3d::Draw() {
 
     assert(object3dCommon_ != nullptr);
     assert(model_ != nullptr);
 
-    // オブジェクトごとのWVPを設定
+    // Skinningの有無を確認する
+    bool useSkinning = skinCluster_.paletteResource != nullptr;
+
+    // 描画用PSOを切り替える
+    object3dCommon_->SetSkinningPipeline(useSkinning);
+
+    // オブジェクトごとのWVPを設定する
     BindTransformationMatrix();
 
-    // 登録されているモデルを描画
+    // Skinning用のBufferを設定する
+    if (useSkinning) {
+        BindSkinCluster(skinCluster_, object3dCommon_->GetDxCommon()->GetCommandList());
+    }
+
+    // 登録されているモデルを描画する
     model_->Draw();
+
+    // 通常描画用PSOに戻す
+    if (useSkinning) {
+        object3dCommon_->SetSkinningPipeline(false);
+    }
 }
 
 // =====================================
@@ -284,6 +307,9 @@ void Object3d::Finalize() {
 
     // WVPリソース解放
     transformationMatrixResource_.Reset();
+
+    // SkinClusterを解放する
+    FinalizeSkinCluster(skinCluster_);
 
     // Skeletonを解放する
     skeleton_ = {};
@@ -332,6 +358,11 @@ void Object3d::PlayAnimation(bool loop) {
 
     // Skeletonの行列を更新する
     UpdateSkeleton(skeleton_);
+
+    // MatrixPaletteを更新する
+    if (skinCluster_.paletteResource != nullptr) {
+        UpdateSkinCluster(skinCluster_, skeleton_);
+    }
 
     // RootNodeの行列を反映する
     modelLocalMatrix_ = skeleton_.joints[skeleton_.root].localMatrix;

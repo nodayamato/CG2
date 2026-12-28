@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <stdexcept>
 
 // Assimp
 #include <assimp/Importer.hpp>
@@ -187,7 +188,7 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 	// ------------------------------
 	// 読み込んだモデルデータ
 	// ------------------------------
-	ModelData modelData;
+	ModelData modelData{};
 
 	// ------------------------------
 	// Assimpを使ってファイルを読み込む
@@ -228,7 +229,8 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 			MB_OK | MB_ICONERROR
 		);
 
-		assert(false);
+		// モデルの読み込みに失敗した場合は例外を送出する
+		throw std::runtime_error(errorMessage);
 	}
 
 	// Meshが存在することを確認
@@ -317,6 +319,41 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 
 				// Indexを追加する
 				modelData.indices.push_back(vertexOffset + vertexIndex);
+			}
+		}
+
+		// -------------------------------------
+		// Skinning
+		// -------------------------------------
+
+		for (uint32_t boneIndex = 0; boneIndex < mesh->mNumBones; ++boneIndex) {
+
+			// Boneを取得する
+			const aiBone* bone = mesh->mBones[boneIndex];
+
+			// Joint名からWeightデータを取得する
+			JointWeightData& jointWeightData = modelData.skinClusterData[bone->mName.C_Str()];
+
+			// Assimpの逆BindPose行列を取得する
+			const aiMatrix4x4& offset = bone->mOffsetMatrix;
+
+			// 行ベクトルと左手座標系に変換する
+			jointWeightData.inverseBindPoseMatrix = { {
+				{ offset.a1, -offset.b1, -offset.c1, -offset.d1 },
+				{ -offset.a2, offset.b2, offset.c2, offset.d2 },
+				{ -offset.a3, offset.b3, offset.c3, offset.d3 },
+				{ -offset.a4, offset.b4, offset.c4, offset.d4 }
+			} };
+
+			// 頂点ごとのWeightを保存する
+			for (uint32_t weightIndex = 0; weightIndex < bone->mNumWeights; ++weightIndex) {
+
+				const aiVertexWeight& weight = bone->mWeights[weightIndex];
+
+				assert(weight.mVertexId < mesh->mNumVertices);
+
+				// MeshのOffsetを反映する
+				jointWeightData.vertexWeights.push_back({ weight.mWeight, vertexOffset + weight.mVertexId });
 			}
 		}
 	}
