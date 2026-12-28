@@ -6,6 +6,7 @@
 
 #include <vector>
 #include <string>
+#include <cstdint>
 
 // =====================================
 // Node情報
@@ -36,6 +37,9 @@ struct ModelData {
 
     // 頂点データ
     std::vector<VertexData> vertices;
+
+    // Indexデータ
+    std::vector<uint32_t> indices;
 
     // Material
     MaterialData material;

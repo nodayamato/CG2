@@ -248,13 +248,9 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 	// Meshを解析する
 	// =====================================
 
-	for (
-		uint32_t meshIndex = 0;
-		meshIndex < scene->mNumMeshes;
-		++meshIndex
-		) {
+	for (uint32_t meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex) {
 
-		// Meshを取得
+		// Meshを取得する
 		aiMesh* mesh = scene->mMeshes[meshIndex];
 
 		// 骨格付きMeshか確認する
@@ -262,95 +258,65 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 			modelData.hasSkin = true;
 		}
 
-		// 法線が存在することを確認
+		// 法線とUVが存在することを確認する
 		assert(mesh->HasNormals());
-
-		// UVが存在することを確認
 		assert(mesh->HasTextureCoords(0));
 
-		// =================================
-		// Faceを解析する
-		// =================================
+		// -------------------------------------
+		// Vertexを解析する
+		// -------------------------------------
 
-		for (
-			uint32_t faceIndex = 0;
-			faceIndex < mesh->mNumFaces;
-			++faceIndex
-			) {
+		// 現在の頂点数を取得する
+		uint32_t vertexOffset = static_cast<uint32_t>(modelData.vertices.size());
 
-			// ------------------------------
-			// Faceを取得
-			// ------------------------------
-			aiFace& face = mesh->mFaces[faceIndex];
+		// Meshの頂点数だけ確保する
+		modelData.vertices.resize(modelData.vertices.size() + mesh->mNumVertices);
 
-			// Triangulateを使っているので3頂点
+		// すべての頂点を解析する
+		for (uint32_t vertexIndex = 0; vertexIndex < mesh->mNumVertices; ++vertexIndex) {
+
+			// 頂点情報を取得する
+			const aiVector3D& position = mesh->mVertices[vertexIndex];
+			const aiVector3D& normal = mesh->mNormals[vertexIndex];
+			const aiVector3D& texcoord = mesh->mTextureCoords[0][vertexIndex];
+
+			// 頂点データを取得する
+			VertexData& vertex = modelData.vertices[vertexOffset + vertexIndex];
+
+			// 頂点座標を設定する
+			vertex.position = { -position.x, position.y, position.z, 1.0f };
+
+			// 法線を設定する
+			vertex.normal = { -normal.x, normal.y, normal.z };
+
+			// UVを設定する
+			vertex.texcoord = { texcoord.x, texcoord.y };
+		}
+
+		// -------------------------------------
+		// Indexを解析する
+		// -------------------------------------
+
+		// すべてのFaceを解析する
+		for (uint32_t faceIndex = 0; faceIndex < mesh->mNumFaces; ++faceIndex) {
+
+			// Faceを取得する
+			const aiFace& face = mesh->mFaces[faceIndex];
+
+			// 三角形になっていることを確認する
 			assert(face.mNumIndices == 3);
 
-			// =================================
-			// Vertexを解析する
-			// =================================
+			// Faceが持つIndexを取得する
+			for (uint32_t element = 0; element < face.mNumIndices; ++element) {
 
-			for (
-				uint32_t element = 0;
-				element < face.mNumIndices;
-				++element
-				) {
-
-				// ------------------------------
-				// Faceから頂点Indexを取得
-				// ------------------------------
+				// 頂点Indexを取得する
 				uint32_t vertexIndex = face.mIndices[element];
 
-				// ------------------------------
-				// Assimpから頂点情報を取得
-				// ------------------------------
+				// 頂点Indexが範囲内か確認する
+				assert(vertexIndex < mesh->mNumVertices);
 
-				aiVector3D& position = mesh->mVertices[vertexIndex];
-
-				aiVector3D& normal = mesh->mNormals[vertexIndex];
-
-				aiVector3D& texcoord = mesh->mTextureCoords[0][vertexIndex];
-
-				// ------------------------------
-				// VertexDataを作る
-				// ------------------------------
-				VertexData vertex{};
-
-				// 頂点座標
-				vertex.position = {
-					position.x,
-					position.y,
-					position.z,
-					1.0f
-				};
-
-				// 法線
-				vertex.normal = {
-					normal.x,
-					normal.y,
-					normal.z
-				};
-
-				// UV
-				vertex.texcoord = {
-					texcoord.x,
-					texcoord.y
-				};
-
-				// ------------------------------
-				// 右手座標系 → 左手座標系
-				// ------------------------------
-
-				vertex.position.x *= -1.0f;
-
-				vertex.normal.x *= -1.0f;
-
-				// ------------------------------
-				// ModelDataへ追加
-				// ------------------------------
-				modelData.vertices.push_back(
-					vertex
-				);
+				// Indexを追加する
+				modelData.indices.push_back(vertexOffset + vertexIndex);
 			}
 		}
 	}
@@ -399,13 +365,12 @@ ModelData LoadModelFile(const std::string& directoryPath, const std::string& fil
 		}
 	}
 
-	// ------------------------------
-	// 頂点が読み込めているか確認
-	// ------------------------------
+	// 頂点が読み込めているか確認する
 	assert(!modelData.vertices.empty());
 
-	// ------------------------------
+	// Indexが読み込めているか確認する
+	assert(!modelData.indices.empty());
+
 	// 完成したModelDataを返す
-	// ------------------------------
 	return modelData;
 }

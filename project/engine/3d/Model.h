@@ -62,6 +62,14 @@ public:
         return vertexCount_;
     }
 
+    /// <summary>
+    /// Index数を取得する
+    /// </summary>
+    /// <returns>Index数</returns>
+    uint32_t GetIndexCount() const {
+        return indexCount_;
+    }
+
     // 明るさ計算の有効・無効
     void SetEnableLighting(bool enableLighting);
 
@@ -73,10 +81,19 @@ public:
 
 private:
 
-    // 頂点リソース作成
+    /// <summary>
+    /// 頂点バッファを作成する
+    /// </summary>
     void CreateVertexBuffer();
 
-    // Materialリソース作成
+    /// <summary>
+    /// Indexバッファを作成する
+    /// </summary>
+    void CreateIndexBuffer();
+
+    /// <summary>
+    /// Materialリソースを作成する
+    /// </summary>
     void CreateMaterialResource();
 
 private:
@@ -93,19 +110,26 @@ private:
     // 頂点数
     uint32_t vertexCount_ = 0;
 
+    // Index数
+    uint32_t indexCount_ = 0;
+
     // TextureManagerで管理する番号
     uint32_t textureIndex_ = 0;
 
     // 頂点リソース
-    Microsoft::WRL::ComPtr<ID3D12Resource>
-        vertexResource_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_;
+
+    // Indexリソース
+    Microsoft::WRL::ComPtr<ID3D12Resource> indexResource_;
 
     // Materialリソース
-    Microsoft::WRL::ComPtr<ID3D12Resource>
-        materialResource_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> materialResource_;
 
     // 頂点バッファビュー
     D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};
+
+    // Indexバッファビュー
+    D3D12_INDEX_BUFFER_VIEW indexBufferView_{};
 
     // Mapしたデータ
     VertexData* vertexData_ = nullptr;

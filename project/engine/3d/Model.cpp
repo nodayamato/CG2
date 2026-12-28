@@ -42,14 +42,13 @@ void Model::Initialize(
         modelData_.vertices.size()
         );
 
-    // ---------------------------------
     // 頂点リソース生成
-    // ---------------------------------
     CreateVertexBuffer();
 
-    // ---------------------------------
+    // Indexリソース生成
+    CreateIndexBuffer();
+
     // Materialリソース生成
-    // ---------------------------------
     CreateMaterialResource();
 
     // -------------------------------------
@@ -97,6 +96,9 @@ void Model::InitializeFromData(
     // GPU用頂点バッファ作成
     CreateVertexBuffer();
 
+    // GPU用Indexバッファ作成
+    CreateIndexBuffer();
+
     // GPU用Material作成
     CreateMaterialResource();
 
@@ -104,9 +106,9 @@ void Model::InitializeFromData(
     textureIndex_ = textureIndex;
 }
 
-// =====================================
-// 頂点バッファ作成
-// =====================================
+/// <summary>
+/// 頂点バッファ作成
+/// </summary>
 void Model::CreateVertexBuffer() {
 
     assert(dxCommon_ != nullptr);
@@ -155,9 +157,82 @@ void Model::CreateVertexBuffer() {
     );
 }
 
-// =====================================
-// Materialリソース作成
-// =====================================
+/// <summary>
+/// Indexバッファを作成する
+/// </summary>
+void Model::CreateIndexBuffer() {
+
+    assert(dxCommon_ != nullptr);
+    assert(vertexCount_ > 0);
+
+    // -------------------------------------
+    // Indexが存在しない場合
+    // -------------------------------------
+
+    // 生成モデル用のIndexを作成する
+    if (modelData_.indices.empty()) {
+
+        // 頂点数だけ確保する
+        modelData_.indices.resize(vertexCount_);
+
+        // 順番にIndexを設定する
+        for (uint32_t i = 0; i < vertexCount_; ++i) {
+            modelData_.indices[i] = i;
+        }
+    }
+
+    // -------------------------------------
+    // Indexリソース生成
+    // -------------------------------------
+
+    // IndexBufferのサイズを確認する
+    assert(modelData_.indices.size() <= (std::numeric_limits<UINT>::max)() / sizeof(uint32_t));
+
+    // Index数を取得する
+    indexCount_ = static_cast<uint32_t>(modelData_.indices.size());
+
+    // バッファのサイズを計算する
+    size_t bufferSize = sizeof(uint32_t) * indexCount_;
+
+    // Indexリソースを作成する
+    indexResource_ = dxCommon_->CreateBufferResource(bufferSize);
+
+    assert(indexResource_ != nullptr);
+
+    // -------------------------------------
+    // Indexバッファビュー
+    // -------------------------------------
+
+    // GPU上のアドレスを設定する
+    indexBufferView_.BufferLocation = indexResource_->GetGPUVirtualAddress();
+
+    // バッファのサイズを設定する
+    indexBufferView_.SizeInBytes = static_cast<UINT>(bufferSize);
+
+    // 32bitのIndexを使用する
+    indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
+
+    // -------------------------------------
+    // Indexデータを書き込む
+    // -------------------------------------
+
+    uint32_t* indexData = nullptr;
+
+    // リソースを書き込めるようにする
+    HRESULT hr = indexResource_->Map(0, nullptr, reinterpret_cast<void**>(&indexData));
+
+    assert(SUCCEEDED(hr));
+
+    // Indexデータをコピーする
+    std::memcpy(indexData, modelData_.indices.data(), bufferSize);
+
+    // Mapを解除する
+    indexResource_->Unmap(0, nullptr);
+}
+
+/// <summary>
+/// Materialリソース作成
+/// </summary>
 void Model::CreateMaterialResource() {
 
     assert(dxCommon_ != nullptr);
@@ -226,57 +301,52 @@ void Model::SetColor(
     materialData_->color = color;
 }
 
-// =====================================
-// 描画
-// =====================================
+/// <summary>
+/// モデルを描画する
+/// </summary>
 void Model::Draw() {
 
     assert(dxCommon_ != nullptr);
     assert(textureManager_ != nullptr);
     assert(vertexResource_ != nullptr);
+    assert(indexResource_ != nullptr);
     assert(materialResource_ != nullptr);
 
-    ID3D12GraphicsCommandList* commandList =
-        dxCommon_->GetCommandList();
+    // コマンドリストを取得する
+    ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
 
     assert(commandList != nullptr);
 
-    // ---------------------------------
-    // 頂点バッファ設定
-    // ---------------------------------
-    commandList->IASetVertexBuffers(
-        0,
-        1,
-        &vertexBufferView_
-    );
+    // -------------------------------------
+    // バッファ設定
+    // -------------------------------------
 
-    // ---------------------------------
-    // Material (RootParameter[0])
-    // ---------------------------------
-    commandList->SetGraphicsRootConstantBufferView(
-        0,
-        materialResource_->GetGPUVirtualAddress()
-    );
+    // 頂点バッファを設定する
+    commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
 
-    // ---------------------------------
-    // Texture (RootParameter[2])
-    // ---------------------------------
-    commandList->SetGraphicsRootDescriptorTable(
-        2,
-        textureManager_->GetGPUHandle(
-            textureIndex_
-        )
-    );
+    // Indexバッファを設定する
+    commandList->IASetIndexBuffer(&indexBufferView_);
 
-    // ---------------------------------
+    // -------------------------------------
+    // Material
+    // -------------------------------------
+
+    // Materialを設定する
+    commandList->SetGraphicsRootConstantBufferView(0, materialResource_->GetGPUVirtualAddress());
+
+    // -------------------------------------
+    // Texture
+    // -------------------------------------
+
+    // テクスチャを設定する
+    commandList->SetGraphicsRootDescriptorTable(2, textureManager_->GetGPUHandle(textureIndex_));
+
+    // -------------------------------------
     // モデル描画
-    // ---------------------------------
-    commandList->DrawInstanced(
-        vertexCount_,
-        1,
-        0,
-        0
-    );
+    // -------------------------------------
+
+    // Indexを使用して描画する
+    commandList->DrawIndexedInstanced(indexCount_, 1, 0, 0, 0);
 }
 
 // =====================================
@@ -305,16 +375,24 @@ void Model::Finalize() {
     // GPUリソース解放
     // ---------------------------------
     vertexResource_.Reset();
+    indexResource_.Reset();
     materialResource_.Reset();
 
-    // ---------------------------------
+    // -------------------------------------
     // CPU側データ初期化
-    // ---------------------------------
+    // -------------------------------------
+
+    // モデルデータを初期化する
     modelData_ = {};
 
+    // 頂点数とIndex数を初期化する
     vertexCount_ = 0;
+    indexCount_ = 0;
+
+    // テクスチャ番号を初期化する
     textureIndex_ = 0;
 
+    // 所有していないポインタを解除する
     dxCommon_ = nullptr;
     textureManager_ = nullptr;
 }
