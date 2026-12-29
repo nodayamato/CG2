@@ -9,6 +9,7 @@
 #include "engine/3d/Camera.h"
 #include "engine/3d/DebugCamera.h"
 #include "engine/2d/Sprite.h"
+#include "engine/3d/Skybox.h"
 
 #include <d3d12.h>
 #include <wrl.h>
@@ -90,6 +91,9 @@ private:
     // -------------------------------------
     // Object
     // -------------------------------------
+
+    // 背景
+    Skybox skybox_;
 
     // simpleSkinモデル
     Object3d simpleSkinObject_;

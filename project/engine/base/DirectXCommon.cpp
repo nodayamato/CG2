@@ -11,6 +11,9 @@
 #include <cstddef>
 #include <thread>
 #include <dxcapi.h>
+#include <filesystem>
+#include <cwctype>
+#include <stdexcept>
 
 #pragma comment(lib, "dxcompiler.lib")
 #pragma comment(lib, "d3d12.lib")
@@ -867,25 +870,61 @@ DirectXCommon::CreateBufferResource(size_t sizeInBytes) {
     return resource;
 }
 
-// =====================================
-// テクスチャファイル読み込み
-// =====================================
-DirectX::ScratchImage
-DirectXCommon::LoadTexture(const std::string& filePath) {
+/// <summary>
+/// テクスチャファイルを読み込む
+/// </summary>
+/// <param name="filePath">テクスチャのファイルパス</param>
+/// <returns>読み込んだ画像データ</returns>
+DirectX::ScratchImage DirectXCommon::LoadTexture(const std::string& filePath) {
 
     DirectX::ScratchImage image{};
     std::wstring filePathW = ConvertString(filePath);
 
-    HRESULT hr = DirectX::LoadFromWICFile(
-        filePathW.c_str(),
-        DirectX::WIC_FLAGS_FORCE_SRGB,
-        nullptr,
-        image
-    );
-    assert(SUCCEEDED(hr));
+    // 拡張子を取得する
+    std::wstring extension = std::filesystem::path(filePathW).extension().wstring();
+
+    // 拡張子を小文字にする
+    for (wchar_t& c : extension) {
+        c = static_cast<wchar_t>(std::towlower(c));
+    }
+
+    // DDSファイルか確認する
+    const bool isDDS = extension == L".dds";
+
+    HRESULT hr;
+
+    // -------------------------------------
+    // 画像読み込み
+    // -------------------------------------
+
+    if (isDDS) {
+
+        // DDSファイルを読み込む
+        hr = DirectX::LoadFromDDSFile(filePathW.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image);
+    }
+    else {
+
+        // 通常の画像を読み込む
+        hr = DirectX::LoadFromWICFile(filePathW.c_str(), DirectX::WIC_FLAGS_FORCE_SRGB, nullptr, image);
+    }
+
+    // 読み込みに失敗した場合
+    if (FAILED(hr)) {
+        throw std::runtime_error("Texture load failed: " + filePath);
+    }
+
+    // -------------------------------------
+    // MipMap
+    // -------------------------------------
+
+    // DDSは保存されているMipMapを使用する
+    if (isDDS || DirectX::IsCompressed(image.GetMetadata().format)) {
+        return image;
+    }
 
     DirectX::ScratchImage mipImages{};
 
+    // 通常の画像のMipMapを生成する
     hr = DirectX::GenerateMipMaps(
         image.GetImages(),
         image.GetImageCount(),
@@ -894,7 +933,11 @@ DirectXCommon::LoadTexture(const std::string& filePath) {
         0,
         mipImages
     );
-    assert(SUCCEEDED(hr));
+
+    // MipMapの生成に失敗した場合
+    if (FAILED(hr)) {
+        throw std::runtime_error("MipMap generation failed: " + filePath);
+    }
 
     return mipImages;
 }

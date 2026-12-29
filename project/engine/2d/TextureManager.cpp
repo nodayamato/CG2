@@ -5,6 +5,7 @@
 #include <cassert>
 #include <limits>
 #include <utility>
+#include <stdexcept>
 
 // =====================================
 // 初期化
@@ -92,17 +93,51 @@ uint32_t TextureManager::LoadTexture(
 
     textureData.srvIndex = textureIndex;
 
-    // ---------------------------------
-    // SrvManagerでSRVを生成
-    // ---------------------------------
-    srvManager_->CreateSRVForTexture2D(
-        textureIndex,
-        textureData.resource.Get(),
-        metadata.format,
-        static_cast<uint32_t>(
-            metadata.mipLevels
-            )
-    );
+    // -------------------------------------
+    // SRVを生成する
+    // -------------------------------------
+
+    // Cubemapの場合
+    if (metadata.IsCubemap()) {
+
+        // 6面のCubemapか確認する
+        if (metadata.arraySize != 6) {
+            throw std::runtime_error("Skybox requires one six-face cubemap.");
+        }
+
+        // SRVヒープが一致するか確認する
+        if (srvManager_->GetGPUDescriptorHandle(textureIndex).ptr !=
+            dxCommon_->GetSRVGPUDescriptorHandle(textureIndex).ptr) {
+            throw std::runtime_error("SRV descriptor heap mismatch.");
+        }
+
+        // Cubemap用SRVを設定する
+        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+
+        srvDesc.Format = metadata.format;
+        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        srvDesc.TextureCube.MostDetailedMip = 0;
+        srvDesc.TextureCube.MipLevels = static_cast<UINT>(metadata.mipLevels);
+        srvDesc.TextureCube.ResourceMinLODClamp = 0.0f;
+
+        // Cubemap用SRVを生成する
+        dxCommon_->GetDevice()->CreateShaderResourceView(
+            textureData.resource.Get(),
+            &srvDesc,
+            dxCommon_->GetSRVCPUDescriptorHandle(textureIndex)
+        );
+    }
+    else {
+
+        // 通常の2DテクスチャのSRVを生成する
+        srvManager_->CreateSRVForTexture2D(
+            textureIndex,
+            textureData.resource.Get(),
+            metadata.format,
+            static_cast<uint32_t>(metadata.mipLevels)
+        );
+    }
 
     // ---------------------------------
     // GPUハンドルを取得

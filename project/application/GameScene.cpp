@@ -257,6 +257,16 @@ void GameScene::Initialize() {
 
     // アニメーションを再生する
     walkObject_.PlayAnimation(true);
+
+    // -------------------------------------
+    // Skybox
+    // -------------------------------------
+
+    // Skyboxを初期化する
+    skybox_.Initialize(dxCommon_, textureManager_, "resources/rostock_laage_airport_4k.dds");
+
+    // 初期行列を設定する
+    skybox_.Update(camera_.GetViewMatrix(), camera_.GetProjectionMatrix());
 }
 
 // =====================================
@@ -313,6 +323,9 @@ void GameScene::Update() {
     Matrix4x4 viewMatrix = camera_.GetViewMatrix();
 
     Matrix4x4 projectionMatrix = camera_.GetProjectionMatrix();
+
+    // Skyboxを更新する
+    skybox_.Update(viewMatrix, projectionMatrix);
 
     // -------------------------------------
     // Object
@@ -651,6 +664,9 @@ void GameScene::Update() {
 // =====================================
 void GameScene::Draw() {
 
+    // Skyboxを描画する
+    skybox_.Draw();
+
     object3dCommon_->CommonDraw(blendMode_);
 
     ID3D12GraphicsCommandList* commandList =
@@ -705,6 +721,9 @@ void GameScene::Draw() {
 // 終了
 // =====================================
 void GameScene::Finalize() {
+
+    // Skyboxを解放する
+    skybox_.Finalize();
 
     // simpleSkinを解放する
     simpleSkinObject_.Finalize();
