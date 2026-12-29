@@ -36,7 +36,7 @@ void Object3dCommon::CreateRootSignature() {
     // RootParameter
     // ---------------------------------
 
-    D3D12_ROOT_PARAMETER rootParameters[8]{};
+    D3D12_ROOT_PARAMETER rootParameters[9]{};
 
     // Material b0 (PS)
     rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -86,6 +86,26 @@ void Object3dCommon::CreateRootSignature() {
     rootParameters[7].Descriptor.ShaderRegister = 0;
     rootParameters[7].Descriptor.RegisterSpace = 0;
 
+    // EnvironmentTexture t1 (PS)
+    // 環境マップ用のDescriptorRange
+    D3D12_DESCRIPTOR_RANGE environmentTextureRange{};
+    // SRVを使用する
+    environmentTextureRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    // t1を使用する
+    environmentTextureRange.BaseShaderRegister = 1;
+    // テクスチャの数
+    environmentTextureRange.NumDescriptors = 1;
+    // Descriptorの位置
+    environmentTextureRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+    // DescriptorTableを使用する
+    rootParameters[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    // PixelShaderで使用する
+    rootParameters[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    // DescriptorRangeを設定する
+    rootParameters[8].DescriptorTable.pDescriptorRanges = &environmentTextureRange;
+    rootParameters[8].DescriptorTable.NumDescriptorRanges = 1;
+
+    // RootSignature設定
     desc.pParameters = rootParameters;
     desc.NumParameters = _countof(rootParameters);
 

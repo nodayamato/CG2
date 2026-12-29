@@ -274,6 +274,9 @@ void Model::CreateMaterialResource() {
 
     materialData_->shininess = 32.0f;
 
+    // 環境マップの映り込みを無効にする
+    materialData_->environmentCoefficient = 0.0f;
+
     materialData_->uvTransform =
         MakeIdentity4x4();
 }
@@ -299,6 +302,18 @@ void Model::SetColor(
     assert(materialData_ != nullptr);
 
     materialData_->color = color;
+}
+
+/// <summary>
+/// 環境マップの映り込みの強さを設定する
+/// </summary>
+/// <param name="coefficient">映り込みの強さ</param>
+void Model::SetEnvironmentCoefficient(float coefficient) {
+
+    assert(materialData_ != nullptr);
+
+    // 映り込みの強さを設定する
+    materialData_->environmentCoefficient = coefficient;
 }
 
 /// <summary>

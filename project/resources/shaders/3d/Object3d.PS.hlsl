@@ -3,11 +3,20 @@
 // マテリアル
 struct Material
 {
+    // 色
     float32_t4 color;
+    // ライティングの有効・無効
     int32_t enableLighting;
+    // 鏡面反射の鋭さ
     float32_t shininess;
+    // 16byte境界合わせ
     float32_t2 padding;
+    // UV座標変換行列
     float32_t4x4 uvTransform;
+    // 環境マップの映り込みの強さ
+    float32_t environmentCoefficient;
+    // 16byte境界合わせ
+    float32_t3 environmentPadding;
 };
 
 ConstantBuffer<Material> gMaterial : register(b0);
@@ -74,8 +83,15 @@ struct SpotLight
 
 ConstantBuffer<SpotLight> gSpotLight : register(b4);
 
+// -------------------------------------
 // Texture
+// -------------------------------------
+
+// モデルのテクスチャ
 Texture2D<float32_t4> gTexture : register(t0);
+
+// 環境マップ用のCubemap
+TextureCube<float32_t4> gEnvironmentTexture : register(t1);
 
 // Sampler
 SamplerState gSampler : register(s0);
@@ -194,12 +210,34 @@ PixelShaderOutput main(VertexShaderOutput input)
         // 鏡面反射
         float32_t3 specularSpotLight = gSpotLight.color.rgb * gSpotLight.intensity * attenuationFactor * falloffFactor * specularPowSpot * float32_t3(1.0f, 1.0f, 1.0f);
         
-        // ----------------------
+        // -------------------------------------
         // 全部の光源の合計
-        // ----------------------
+        // -------------------------------------
 
+        // 各光源の色を合計する
         output.color.rgb = diffuseDirectionalLight + specularDirectionalLight + diffusePointLight + specularPointLight + diffuseSpotLight + specularSpotLight;
+
         output.color.a = gMaterial.color.a * textureColor.a;
+
+        // -------------------------------------
+        // 環境マッピング
+        // -------------------------------------
+
+        // 映り込みが有効な場合
+        if (gMaterial.environmentCoefficient > 0.0f)
+        {
+            // カメラからモデルへの方向を求める
+            float32_t3 cameraToPosition = normalize(input.worldPosition - gCamera.worldPosition);
+
+            // 法線を使って反射方向を求める
+            float32_t3 reflectedVector = reflect(cameraToPosition, normal);
+
+            // 反射方向からCubemapの色を取得する
+            float32_t4 environmentColor = gEnvironmentTexture.Sample(gSampler, reflectedVector);
+
+            // 映り込みの色を加算する
+            output.color.rgb += environmentColor.rgb * gMaterial.environmentCoefficient;
+        }
     }
     else
     {

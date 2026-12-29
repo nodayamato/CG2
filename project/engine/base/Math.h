@@ -35,14 +35,20 @@ struct Matrix4x4 {
 
 // マテリアル情報
 struct Material {
+	// 色
 	Vector4 color;
+	// ライティングの有効・無効
 	int enableLighting;
 	// 鏡面反射の鋭さ
 	float shininess;
-	// ConstantBufferのアライメントを合わせるための余白
+	// 16byte境界合わせ
 	float padding[2];
 	// UV座標変換行列
 	Matrix4x4 uvTransform;
+	// 環境マップの映り込みの強さ
+	float environmentCoefficient = 0.0f;
+	// 16byte境界合わせ
+	float environmentPadding[3]{};
 };
 
 // GPUへ送るCamera情報

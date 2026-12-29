@@ -206,6 +206,9 @@ void GameScene::Initialize() {
     Model* simpleSkinModel = modelManager_->LoadModel("resources/simpleSkin", "simpleSkin.gltf");
     assert(simpleSkinModel != nullptr);
 
+    // 環境マップの映り込みを設定する
+    simpleSkinModel->SetEnvironmentCoefficient(0.0f);
+
     // オブジェクトを初期化する
     simpleSkinObject_.Initialize(object3dCommon_);
     simpleSkinObject_.SetModel(simpleSkinModel);
@@ -226,6 +229,9 @@ void GameScene::Initialize() {
     Model* sneakWalkModel = modelManager_->LoadModel("resources/human", "sneakWalk.gltf");
     assert(sneakWalkModel != nullptr);
 
+    // 環境マップの映り込みを設定する
+    sneakWalkModel->SetEnvironmentCoefficient(0.3f);
+
     // オブジェクトを初期化する
     sneakWalkObject_.Initialize(object3dCommon_);
     sneakWalkObject_.SetModel(sneakWalkModel);
@@ -245,6 +251,9 @@ void GameScene::Initialize() {
     // モデルを読み込む
     Model* walkModel = modelManager_->LoadModel("resources/human", "walk.gltf");
     assert(walkModel != nullptr);
+
+    // 環境マップの映り込みを設定する
+    walkModel->SetEnvironmentCoefficient(0.6f);
 
     // オブジェクトを初期化する
     walkObject_.Initialize(object3dCommon_);
@@ -620,6 +629,30 @@ void GameScene::Update() {
             180.0f
         );
 
+    // -------------------------------------
+    // EnvironmentMap
+    // -------------------------------------
+
+    ImGui::SeparatorText("Environment Map");
+
+    // simpleSkinのMaterialを取得する
+    Material* simpleSkinMaterial = simpleSkinObject_.GetModel()->GetMaterialData();
+
+    // simpleSkinの映り込みを変更する
+    ImGui::SliderFloat("SimpleSkin Environment", &simpleSkinMaterial->environmentCoefficient, 0.0f, 1.0f);
+
+    // sneakWalkのMaterialを取得する
+    Material* sneakWalkMaterial = sneakWalkObject_.GetModel()->GetMaterialData();
+
+    // sneakWalkの映り込みを変更する
+    ImGui::SliderFloat("SneakWalk Environment", &sneakWalkMaterial->environmentCoefficient, 0.0f, 1.0f);
+
+    // walkのMaterialを取得する
+    Material* walkMaterial = walkObject_.GetModel()->GetMaterialData();
+
+    // walkの映り込みを変更する
+    ImGui::SliderFloat("Walk Environment", &walkMaterial->environmentCoefficient, 0.0f, 1.0f);
+
     // Camera
     ImGui::SeparatorText("Camera");
 
@@ -659,46 +692,56 @@ void GameScene::Update() {
         : 0.0f;
 }
 
-// =====================================
-// 描画
-// =====================================
+/// <summary>
+/// ゲームシーンを描画する
+/// </summary>
 void GameScene::Draw() {
 
-    // Skyboxを描画する
+    // -------------------------------------
+    // Skybox
+    // -------------------------------------
+
+    // 背景を描画する
     skybox_.Draw();
 
+    // -------------------------------------
+    // Object3d共通設定
+    // -------------------------------------
+
+    // 3D描画設定に切り替える
     object3dCommon_->CommonDraw(blendMode_);
 
-    ID3D12GraphicsCommandList* commandList =
-        dxCommon_->GetCommandList();
+    // コマンドリストを取得する
+    ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
+
+    // -------------------------------------
+    // Lighting
+    // -------------------------------------
 
     // 平行光源
-    commandList->SetGraphicsRootConstantBufferView(
-        3,
-        directionalLightResource_->
-        GetGPUVirtualAddress()
-    );
+    commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource_->GetGPUVirtualAddress());
 
     // Camera
-    commandList->SetGraphicsRootConstantBufferView(
-        4,
-        cameraResource_->
-        GetGPUVirtualAddress()
-    );
+    commandList->SetGraphicsRootConstantBufferView(4, cameraResource_->GetGPUVirtualAddress());
 
     // 点光源
-    commandList->SetGraphicsRootConstantBufferView(
-        5,
-        pointLightResource_->
-        GetGPUVirtualAddress()
-    );
+    commandList->SetGraphicsRootConstantBufferView(5, pointLightResource_->GetGPUVirtualAddress());
 
     // スポットライト
-    commandList->SetGraphicsRootConstantBufferView(
-        6,
-        spotLightResource_->
-        GetGPUVirtualAddress()
-    );
+    commandList->SetGraphicsRootConstantBufferView(6, spotLightResource_->GetGPUVirtualAddress());
+
+    // -------------------------------------
+    // EnvironmentMap
+    // -------------------------------------
+
+    // Skyboxのテクスチャ番号を取得する
+    uint32_t environmentTextureIndex = skybox_.GetTextureIndex();
+
+    // CubemapのGPUハンドルを取得する
+    D3D12_GPU_DESCRIPTOR_HANDLE environmentTextureHandle = textureManager_->GetGPUHandle(environmentTextureIndex);
+
+    // 環境マップを設定する
+    commandList->SetGraphicsRootDescriptorTable(8, environmentTextureHandle);
 
     // -------------------------------------
     // Object描画
@@ -712,6 +755,10 @@ void GameScene::Draw() {
 
     // walkを描画する
     walkObject_.Draw();
+
+    // -------------------------------------
+    // Particle
+    // -------------------------------------
 
     // パーティクル描画
     //particleManager_->Draw();

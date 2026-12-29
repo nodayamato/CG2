@@ -43,6 +43,14 @@ public:
     void SetColor(const Vector4& color);
 
     /// <summary>
+    /// Cubemapのテクスチャ番号を取得する
+    /// </summary>
+    /// <returns>テクスチャ番号</returns>
+    uint32_t GetTextureIndex() const {
+        return textureIndex_;
+    }
+
+    /// <summary>
     /// Skyboxを解放する
     /// </summary>
     void Finalize();

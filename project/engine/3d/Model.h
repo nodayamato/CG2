@@ -76,6 +76,12 @@ public:
     // 色設定
     void SetColor(const Vector4& color);
 
+    /// <summary>
+    /// 環境マップの映り込みの強さを設定する
+    /// </summary>
+    /// <param name="coefficient">映り込みの強さ</param>
+    void SetEnvironmentCoefficient(float coefficient);
+
     // リソース解放
     void Finalize();
 
