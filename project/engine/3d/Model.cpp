@@ -319,7 +319,8 @@ void Model::SetEnvironmentCoefficient(float coefficient) {
 /// <summary>
 /// モデルを描画する
 /// </summary>
-void Model::Draw() {
+/// <param name="skinnedVertexBufferView">Skinning後の頂点情報</param>
+void Model::Draw(const D3D12_VERTEX_BUFFER_VIEW* skinnedVertexBufferView) {
 
     assert(dxCommon_ != nullptr);
     assert(textureManager_ != nullptr);
@@ -333,11 +334,24 @@ void Model::Draw() {
     assert(commandList != nullptr);
 
     // -------------------------------------
-    // バッファ設定
+    // VertexBuffer
     // -------------------------------------
 
-    // 頂点バッファを設定する
-    commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
+    // Skinning後の頂点を使用する場合
+    if (skinnedVertexBufferView != nullptr) {
+
+        // 変形後の頂点バッファを設定する
+        commandList->IASetVertexBuffers(0, 1, skinnedVertexBufferView);
+    }
+    else {
+
+        // 通常の頂点バッファを設定する
+        commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
+    }
+
+    // -------------------------------------
+    // IndexBuffer
+    // -------------------------------------
 
     // Indexバッファを設定する
     commandList->IASetIndexBuffer(&indexBufferView_);
@@ -357,7 +371,7 @@ void Model::Draw() {
     commandList->SetGraphicsRootDescriptorTable(2, textureManager_->GetGPUHandle(textureIndex_));
 
     // -------------------------------------
-    // モデル描画
+    // Draw
     // -------------------------------------
 
     // Indexを使用して描画する

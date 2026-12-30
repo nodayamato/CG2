@@ -43,9 +43,11 @@ public:
         return materialData_;
     }
 
-    // 描画
-    // Object3dCommon::CommonDraw() の後に呼ぶ
-    void Draw();
+    /// <summary>
+    /// モデルを描画する
+    /// </summary>
+    /// <param name="skinnedVertexBufferView">Skinning後の頂点情報</param>
+    void Draw(const D3D12_VERTEX_BUFFER_VIEW* skinnedVertexBufferView = nullptr);
 
     // モデルデータ取得
     const ModelData& GetModelData() const {
@@ -60,6 +62,14 @@ public:
     // 頂点数取得
     uint32_t GetVertexCount() const {
         return vertexCount_;
+    }
+
+    /// <summary>
+    /// 頂点リソースを取得する
+    /// </summary>
+    /// <returns>頂点リソース</returns>
+    ID3D12Resource* GetVertexResource() const {
+        return vertexResource_.Get();
     }
 
     /// <summary>
@@ -79,7 +89,7 @@ public:
     /// <summary>
     /// 環境マップの映り込みの強さを設定する
     /// </summary>
-    /// <param name="coefficient">映り込みの強さ</param>
+    /// <param name="coefficient">映り込みの強さ</param>a
     void SetEnvironmentCoefficient(float coefficient);
 
     // リソース解放

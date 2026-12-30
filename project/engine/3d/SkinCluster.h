@@ -38,6 +38,18 @@ struct WellForGPU {
     Matrix4x4 skeletonSpaceInverseTransposeMatrix{};
 };
 
+// =====================================
+// GPU用Skinning情報
+// =====================================
+struct SkinningInformation {
+
+    // 頂点数
+    uint32_t numVertices;
+
+    // 16byte境界合わせ
+    uint32_t padding[3];
+};
+
 // -------------------------------------
 // サイズ確認
 // -------------------------------------
@@ -53,6 +65,10 @@ static_assert(sizeof(WellForGPU) == 128);
 // =====================================
 struct SkinCluster {
 
+    // -------------------------------------
+    // Influence
+    // -------------------------------------
+
     // 初期姿勢の逆行列
     std::vector<Matrix4x4> inverseBindPoseMatrices;
 
@@ -62,11 +78,31 @@ struct SkinCluster {
     // Influence用VertexBufferView
     D3D12_VERTEX_BUFFER_VIEW influenceBufferView{};
 
+    // -------------------------------------
+    // MatrixPalette
+    // -------------------------------------
+
     // MatrixPalette用リソース
     Microsoft::WRL::ComPtr<ID3D12Resource> paletteResource;
 
     // GPUへ書き込む行列
     std::span<WellForGPU> mappedPalette;
+
+    // -------------------------------------
+    // ComputeShader
+    // -------------------------------------
+
+    // Skinning後の頂点リソース
+    Microsoft::WRL::ComPtr<ID3D12Resource> outputVertexResource;
+
+    // Skinning後のVertexBufferView
+    D3D12_VERTEX_BUFFER_VIEW outputVertexBufferView{};
+
+    // Skinning情報用リソース
+    Microsoft::WRL::ComPtr<ID3D12Resource> skinningInformationResource;
+
+    // 頂点数
+    uint32_t vertexCount = 0;
 };
 
 /// <summary>
@@ -97,3 +133,17 @@ void BindSkinCluster(const SkinCluster& skinCluster, ID3D12GraphicsCommandList* 
 /// </summary>
 /// <param name="skinCluster">解放するSkinCluster</param>
 void FinalizeSkinCluster(SkinCluster& skinCluster);
+
+/// <summary>
+/// Skinning後の頂点リソースの状態を変更する
+/// </summary>
+/// <param name="skinCluster">SkinCluster</param>
+/// <param name="commandList">コマンドリスト</param>
+/// <param name="beforeState">変更前の状態</param>
+/// <param name="afterState">変更後の状態</param>
+void TransitionSkinningOutput(
+    const SkinCluster& skinCluster,
+    ID3D12GraphicsCommandList* commandList,
+    D3D12_RESOURCE_STATES beforeState,
+    D3D12_RESOURCE_STATES afterState
+);

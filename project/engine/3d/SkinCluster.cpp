@@ -105,6 +105,115 @@ static std::vector<VertexInfluence> CreateInfluences(SkinCluster& skinCluster, c
 }
 
 /// <summary>
+/// ComputeShader用リソースを作成する
+/// </summary>
+/// <param name="dxCommon">DirectX共通処理</param>
+/// <param name="skinCluster">SkinCluster</param>
+/// <param name="vertexCount">頂点数</param>
+static void CreateComputeSkinningResources(
+    DirectXCommon* dxCommon,
+    SkinCluster& skinCluster,
+    size_t vertexCount
+) {
+    assert(dxCommon != nullptr);
+    assert(vertexCount > 0);
+    assert(vertexCount <= (std::numeric_limits<UINT>::max)() / sizeof(VertexData));
+
+    // 頂点データのサイズを確認する
+    static_assert(sizeof(VertexData) == 36);
+
+    // Skinning情報のサイズを確認する
+    static_assert(sizeof(SkinningInformation) == 16);
+
+    // デバイスを取得する
+    ID3D12Device* device = dxCommon->GetDevice();
+
+    // 頂点数を保存する
+    skinCluster.vertexCount = static_cast<uint32_t>(vertexCount);
+
+    // -------------------------------------
+    // OutputVertexResource
+    // -------------------------------------
+
+    // 頂点バッファのサイズを求める
+    size_t bufferSize = sizeof(VertexData) * vertexCount;
+
+    // GPU側のHeapを使用する
+    D3D12_HEAP_PROPERTIES heapProperties{};
+    heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heapProperties.CreationNodeMask = 1;
+    heapProperties.VisibleNodeMask = 1;
+
+    // リソースの設定
+    D3D12_RESOURCE_DESC resourceDesc{};
+
+    // Bufferを使用する
+    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+
+    // Bufferのサイズ
+    resourceDesc.Width = bufferSize;
+    resourceDesc.Height = 1;
+    resourceDesc.DepthOrArraySize = 1;
+    resourceDesc.MipLevels = 1;
+
+    resourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+    resourceDesc.SampleDesc.Count = 1;
+    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    // UAVとして使用できるようにする
+    resourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+    // Skinning後の頂点リソースを作成する
+    HRESULT hr = device->CreateCommittedResource(
+        &heapProperties,
+        D3D12_HEAP_FLAG_NONE,
+        &resourceDesc,
+        D3D12_RESOURCE_STATE_COMMON,
+        nullptr,
+        IID_PPV_ARGS(skinCluster.outputVertexResource.GetAddressOf())
+    );
+
+    assert(SUCCEEDED(hr));
+
+    // -------------------------------------
+    // OutputVertexBufferView
+    // -------------------------------------
+
+    // GPU上のアドレスを設定する
+    skinCluster.outputVertexBufferView.BufferLocation = skinCluster.outputVertexResource->GetGPUVirtualAddress();
+
+    // バッファのサイズを設定する
+    skinCluster.outputVertexBufferView.SizeInBytes = static_cast<UINT>(bufferSize);
+
+    // 頂点1つのサイズを設定する
+    skinCluster.outputVertexBufferView.StrideInBytes = sizeof(VertexData);
+
+    // -------------------------------------
+    // SkinningInformation
+    // -------------------------------------
+
+    // ConstantBuffer用リソースを作成する
+    skinCluster.skinningInformationResource = dxCommon->CreateBufferResource(256);
+
+    // GPUに書き込むデータ
+    SkinningInformation* skinningInformationData = nullptr;
+
+    // 書き込めるようにする
+    hr = skinCluster.skinningInformationResource->Map(0, nullptr, reinterpret_cast<void**>(&skinningInformationData));
+
+    assert(SUCCEEDED(hr));
+
+    // 初期化する
+    *skinningInformationData = {};
+
+    // 頂点数を設定する
+    skinningInformationData->numVertices = skinCluster.vertexCount;
+
+    // Mapを解除する
+    skinCluster.skinningInformationResource->Unmap(0, nullptr);
+}
+
+/// <summary>
 /// SkinClusterを作成する
 /// </summary>
 /// <param name="dxCommon">DirectX共通処理</param>
@@ -168,6 +277,9 @@ SkinCluster CreateSkinCluster(DirectXCommon* dxCommon, const Skeleton& skeleton,
 
     // 初期姿勢のMatrixPaletteを設定する
     UpdateSkinCluster(skinCluster, skeleton);
+
+    // ComputeShader用リソースを作成する
+    CreateComputeSkinningResources(dxCommon, skinCluster, modelData.vertices.size());
 
     return skinCluster;
 }
@@ -233,4 +345,39 @@ void FinalizeSkinCluster(SkinCluster& skinCluster) {
 
     // GPUリソースとCPUデータを解放する
     skinCluster = {};
+}
+
+/// <summary>
+/// Skinning後の頂点リソースの状態を変更する
+/// </summary>
+/// <param name="skinCluster">SkinCluster</param>
+/// <param name="commandList">コマンドリスト</param>
+/// <param name="beforeState">変更前の状態</param>
+/// <param name="afterState">変更後の状態</param>
+void TransitionSkinningOutput(
+    const SkinCluster& skinCluster,
+    ID3D12GraphicsCommandList* commandList,
+    D3D12_RESOURCE_STATES beforeState,
+    D3D12_RESOURCE_STATES afterState
+) {
+    assert(commandList != nullptr);
+    assert(skinCluster.outputVertexResource != nullptr);
+
+    // ResourceBarrierを設定する
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+
+    // 状態を変更するリソース
+    barrier.Transition.pResource = skinCluster.outputVertexResource.Get();
+
+    // 全Subresourceを対象にする
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+
+    // 変更前と変更後の状態を設定する
+    barrier.Transition.StateBefore = beforeState;
+    barrier.Transition.StateAfter = afterState;
+
+    // リソースの状態を変更する
+    commandList->ResourceBarrier(1, &barrier);
 }

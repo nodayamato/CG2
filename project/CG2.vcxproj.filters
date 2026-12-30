@@ -298,6 +298,7 @@
     <FxCompile Include="resources\shaders\3d\SkinningObject3d.VS.hlsl" />
     <FxCompile Include="resources\shaders\3d\Skybox.VS.hlsl" />
     <FxCompile Include="resources\shaders\3d\Skybox.PS.hlsl" />
+    <FxCompile Include="resources\shaders\3d\Skinning.CS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">

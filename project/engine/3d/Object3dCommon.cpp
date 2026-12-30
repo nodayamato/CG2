@@ -1,24 +1,32 @@
 #include "engine/3d/Object3dCommon.h"
 #include "engine/base/DirectXCommon.h"
 #include "engine/base/Logger.h"
+#include "engine/3d/Model.h"
 #include "engine/3d/SkinCluster.h"
 
 #include <cassert>
 #include <cstdint>
 #include <cstddef>
 
-// =====================================
-// 初期化
-// =====================================
-void Object3dCommon::Initialize(
-    DirectXCommon* dxCommon
-) {
+/// <summary>
+/// 3Dオブジェクト共通処理を初期化する
+/// </summary>
+/// <param name="dxCommon">DirectX共通処理</param>
+void Object3dCommon::Initialize(DirectXCommon* dxCommon) {
+
     assert(dxCommon != nullptr);
 
+    // DirectX共通処理を保持する
     dxCommon_ = dxCommon;
 
+    // RootSignatureを作成する
     CreateRootSignature();
+
+    // 描画用PSOを作成する
     CreateGraphicsPipeline();
+
+    // ComputeShader用PSOを作成する
+    CreateComputePipeline();
 }
 
 // =====================================
@@ -417,6 +425,121 @@ void Object3dCommon::CreateGraphicsPipeline() {
 }
 
 /// <summary>
+/// ComputeShader用のRootSignatureとPSOを作成する
+/// </summary>
+void Object3dCommon::CreateComputePipeline() {
+
+    // デバイスを取得する
+    ID3D12Device* device = dxCommon_->GetDevice();
+
+    // -------------------------------------
+    // RootParameter
+    // -------------------------------------
+
+    D3D12_ROOT_PARAMETER rootParameters[5]{};
+
+    // MatrixPalette t0
+    rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    rootParameters[0].Descriptor.ShaderRegister = 0;
+
+    // InputVertices t1
+    rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    rootParameters[1].Descriptor.ShaderRegister = 1;
+
+    // Influences t2
+    rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    rootParameters[2].Descriptor.ShaderRegister = 2;
+
+    // OutputVertices u0
+    rootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    rootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    rootParameters[3].Descriptor.ShaderRegister = 0;
+
+    // SkinningInformation b0
+    rootParameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    rootParameters[4].Descriptor.ShaderRegister = 0;
+
+    // -------------------------------------
+    // RootSignature
+    // -------------------------------------
+
+    D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc{};
+
+    // RootParameterを設定する
+    rootSignatureDesc.pParameters = rootParameters;
+    rootSignatureDesc.NumParameters = _countof(rootParameters);
+    rootSignatureDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+
+    Microsoft::WRL::ComPtr<ID3DBlob> signatureBlob;
+    Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
+
+    // RootSignatureをシリアライズする
+    HRESULT hr = D3D12SerializeRootSignature(
+        &rootSignatureDesc,
+        D3D_ROOT_SIGNATURE_VERSION_1,
+        signatureBlob.GetAddressOf(),
+        errorBlob.GetAddressOf()
+    );
+
+    // エラーが発生した場合
+    if (FAILED(hr)) {
+
+        if (errorBlob != nullptr) {
+            Logger::Log(static_cast<const char*>(errorBlob->GetBufferPointer()));
+        }
+
+        assert(false);
+        return;
+    }
+
+    // RootSignatureを作成する
+    hr = device->CreateRootSignature(
+        0,
+        signatureBlob->GetBufferPointer(),
+        signatureBlob->GetBufferSize(),
+        IID_PPV_ARGS(computeRootSignature_.GetAddressOf())
+    );
+
+    assert(SUCCEEDED(hr));
+
+    // -------------------------------------
+    // ComputeShader
+    // -------------------------------------
+
+    // ComputeShaderをコンパイルする
+    auto computeShader = dxCommon_->CompileShader(L"resources/shaders/3d/Skinning.CS.hlsl", L"cs_6_0");
+
+    assert(computeShader != nullptr);
+
+    // -------------------------------------
+    // ComputePipelineState
+    // -------------------------------------
+
+    D3D12_COMPUTE_PIPELINE_STATE_DESC pipelineStateDesc{};
+
+    // RootSignatureを設定する
+    pipelineStateDesc.pRootSignature = computeRootSignature_.Get();
+
+    // ComputeShaderを設定する
+    pipelineStateDesc.CS = {
+        computeShader->GetBufferPointer(),
+        computeShader->GetBufferSize()
+    };
+
+    // ComputeShader用PSOを作成する
+    hr = device->CreateComputePipelineState(
+        &pipelineStateDesc,
+        IID_PPV_ARGS(computePipelineState_.GetAddressOf())
+    );
+
+    assert(SUCCEEDED(hr));
+}
+
+/// <summary>
 /// 3D描画前の共通設定を行う
 /// </summary>
 /// <param name="blendMode">ブレンドモード</param>
@@ -476,6 +599,89 @@ void Object3dCommon::SetSkinningPipeline(bool useSkinning) {
 }
 
 /// <summary>
+/// ComputeShaderでSkinningを実行する
+/// </summary>
+/// <param name="skinCluster">SkinCluster</param>
+/// <param name="model">モデル</param>
+void Object3dCommon::DispatchSkinning(const SkinCluster& skinCluster, const Model& model) {
+
+    assert(skinCluster.vertexCount > 0);
+    assert(skinCluster.vertexCount == model.GetVertexCount());
+
+    // コマンドリストを取得する
+    ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
+
+    // -------------------------------------
+    // ResourceBarrier
+    // -------------------------------------
+
+    // 頂点リソースを書き込み可能にする
+    TransitionSkinningOutput(
+        skinCluster,
+        commandList,
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
+
+    // -------------------------------------
+    // ComputeShader設定
+    // -------------------------------------
+
+    // ComputeShader用RootSignatureを設定する
+    commandList->SetComputeRootSignature(computeRootSignature_.Get());
+
+    // ComputeShader用PSOを設定する
+    commandList->SetPipelineState(computePipelineState_.Get());
+
+    // -------------------------------------
+    // Resource設定
+    // -------------------------------------
+
+    // MatrixPaletteを設定する
+    commandList->SetComputeRootShaderResourceView(0, skinCluster.paletteResource->GetGPUVirtualAddress());
+
+    // 変形前の頂点を設定する
+    commandList->SetComputeRootShaderResourceView(1, model.GetVertexResource()->GetGPUVirtualAddress());
+
+    // Influenceを設定する
+    commandList->SetComputeRootShaderResourceView(2, skinCluster.influenceResource->GetGPUVirtualAddress());
+
+    // 変形後の頂点を設定する
+    commandList->SetComputeRootUnorderedAccessView(3, skinCluster.outputVertexResource->GetGPUVirtualAddress());
+
+    // Skinning情報を設定する
+    commandList->SetComputeRootConstantBufferView(4, skinCluster.skinningInformationResource->GetGPUVirtualAddress());
+
+    // -------------------------------------
+    // Dispatch
+    // -------------------------------------
+
+    // 1グループのスレッド数
+    const uint32_t kThreadCount = 1024;
+
+    // 必要なグループ数を求める
+    uint32_t groupCount = (skinCluster.vertexCount - 1) / kThreadCount + 1;
+
+    // Dispatch可能な範囲か確認する
+    assert(groupCount <= D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION);
+
+    // ComputeShaderを実行する
+    commandList->Dispatch(groupCount, 1, 1);
+
+    // -------------------------------------
+    // ResourceBarrier
+    // -------------------------------------
+
+    // 計算結果を頂点バッファとして使用する
+    TransitionSkinningOutput(
+        skinCluster,
+        commandList,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+    );
+}
+
+/// <summary>
 /// 終了処理を行う
 /// </summary>
 void Object3dCommon::Finalize() {
@@ -492,6 +698,12 @@ void Object3dCommon::Finalize() {
 
     // RootSignatureを解放する
     rootSignature_.Reset();
+
+    // ComputeShader用PSOを解放する
+    computePipelineState_.Reset();
+
+    // ComputeShader用RootSignatureを解放する
+    computeRootSignature_.Reset();
 
     // DirectXCommonへの参照を解除する
     dxCommon_ = nullptr;

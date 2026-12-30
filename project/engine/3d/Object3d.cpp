@@ -265,26 +265,55 @@ void Object3d::Draw() {
     assert(object3dCommon_ != nullptr);
     assert(model_ != nullptr);
 
+    // コマンドリストを取得する
+    ID3D12GraphicsCommandList* commandList = object3dCommon_->GetDxCommon()->GetCommandList();
+
     // Skinningの有無を確認する
     bool useSkinning = skinCluster_.paletteResource != nullptr;
 
-    // 描画用PSOを切り替える
-    object3dCommon_->SetSkinningPipeline(useSkinning);
+    // -------------------------------------
+    // ComputeShader
+    // -------------------------------------
 
-    // オブジェクトごとのWVPを設定する
-    BindTransformationMatrix();
-
-    // Skinning用のBufferを設定する
+    // 骨格付きモデルの場合
     if (useSkinning) {
-        BindSkinCluster(skinCluster_, object3dCommon_->GetDxCommon()->GetCommandList());
+
+        // ComputeShaderでSkinningを実行する
+        object3dCommon_->DispatchSkinning(skinCluster_, *model_);
     }
 
-    // 登録されているモデルを描画する
-    model_->Draw();
+    // -------------------------------------
+    // GraphicsPipeline
+    // -------------------------------------
 
-    // 通常描画用PSOに戻す
+    // 通常描画用PSOに切り替える
+    object3dCommon_->SetSkinningPipeline(false);
+
+    // WVPを設定する
+    BindTransformationMatrix();
+
+    // -------------------------------------
+    // Model描画
+    // -------------------------------------
+
+    // 骨格付きモデルの場合
     if (useSkinning) {
-        object3dCommon_->SetSkinningPipeline(false);
+
+        // Skinning後の頂点を使用して描画する
+        model_->Draw(&skinCluster_.outputVertexBufferView);
+
+        // 次回のSkinningに備えて状態を戻す
+        TransitionSkinningOutput(
+            skinCluster_,
+            commandList,
+            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
+            D3D12_RESOURCE_STATE_COMMON
+        );
+    }
+    else {
+
+        // 通常のモデルを描画する
+        model_->Draw();
     }
 }
 
