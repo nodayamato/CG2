@@ -70,42 +70,11 @@ void GameScene::Initialize() {
     object3dCommon_->SetDefaultCamera(&camera_);
 
     // -------------------------------------
-    // Particle
+    // GPU Particle
     // -------------------------------------
 
-    AccelerationField accelerationField{};
-
-    accelerationField.acceleration = { 15.0f, 0.0f, 0.0f };
-    accelerationField.area.min = { -1.0f, -1.0f, -1.0f };
-    accelerationField.area.max = { 1.0f, 1.0f, 1.0f };
-
-    particleManager_->SetAccelerationField(accelerationField);
-
-    // Emitter初期化
-    emitter_ = {};
-
-    emitter_.transform.scale = { 1.0f, 1.0f, 1.0f };
-    emitter_.transform.rotate = { 0.0f, 0.0f, 0.0f };
-    emitter_.transform.translate = { 0.0f, 2.0f, 0.0f };
-
-    emitter_.count = 1;
-    emitter_.frequency = 0.5f;
-    emitter_.frequencyTime = 0.0f;
-
-    useBillboard_ = false;
-    useAccelerationField_ = false;
-
-    particleUVTransform_ = {
-        { 1.0f, 1.0f, 1.0f },
-        { 0.0f, 0.0f, 0.0f },
-        { 0.0f, 0.0f, 0.0f }
-    };
-
-    uint32_t particleTextureIndex = textureManager_->LoadTexture("resources/gradationLine.png");
-
-    particleManager_->SetTextureHandle(
-        textureManager_->GetGPUHandle(particleTextureIndex)
-    );
+    // GPUパーティクルを初期化する
+    gpuParticle_.Initialize(dxCommon_);
 
     // -------------------------------------
     // Camera用GPUデータ
@@ -391,57 +360,11 @@ void GameScene::Update() {
     DrawSkeletonDebug(walkObject_, viewProjectionMatrix, 0.025f);
 
     // -------------------------------------
-    // Particle
+    // GPU Particle
     // -------------------------------------
 
-    emitter_.frequencyTime += kDeltaTime_;
-
-    if (emitter_.frequency <= emitter_.frequencyTime) {
-
-        particleManager_->Emit(emitter_);
-
-        emitter_.frequencyTime -=
-            emitter_.frequency;
-    }
-
-    particleManager_->Update(
-        viewProjectionMatrix,
-        billboardMatrix,
-        kDeltaTime_,
-        useBillboard_,
-        useAccelerationField_
-    );
-
-    // UVを移動
-    particleUVTransform_.translate.x +=
-        0.2f * kDeltaTime_;
-
-    if (particleUVTransform_.translate.x >= 1.0f) {
-        particleUVTransform_.translate.x -= 1.0f;
-    }
-
-    Matrix4x4 particleUVMatrix =
-        MakeScaleMatrix(particleUVTransform_.scale);
-
-    particleUVMatrix =
-        Multiply(
-            particleUVMatrix,
-            MakeRotateZMatrix(
-                particleUVTransform_.rotate.z
-            )
-        );
-
-    particleUVMatrix =
-        Multiply(
-            particleUVMatrix,
-            MakeTranslateMatrix(
-                particleUVTransform_.translate
-            )
-        );
-
-    particleManager_->SetUVTransform(
-        particleUVMatrix
-    );
+    // カメラ行列を更新する
+    gpuParticle_.Update(viewProjectionMatrix, billboardMatrix);
 
 #ifdef USE_IMGUI
 
@@ -757,11 +680,11 @@ void GameScene::Draw() {
     walkObject_.Draw();
 
     // -------------------------------------
-    // Particle
+    // GPU Particle
     // -------------------------------------
 
-    // パーティクル描画
-    //particleManager_->Draw();
+    // GPUパーティクルを描画する
+    gpuParticle_.Draw();
 }
 
 // =====================================
@@ -780,6 +703,9 @@ void GameScene::Finalize() {
 
     // walkを解放する
     walkObject_.Finalize();
+
+    // GPUパーティクルを解放する
+    gpuParticle_.Finalize();
 
     // GPU参照を解除
     cameraData_ = nullptr;

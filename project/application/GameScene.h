@@ -10,6 +10,7 @@
 #include "engine/3d/DebugCamera.h"
 #include "engine/2d/Sprite.h"
 #include "engine/3d/Skybox.h"
+#include "engine/3d/GPUParticle.h"
 
 #include <d3d12.h>
 #include <wrl.h>
@@ -105,17 +106,12 @@ private:
     Object3d walkObject_;
 
     // -------------------------------------
-    // Particle
+    // GPU Particle
     // -------------------------------------
 
-    Emitter emitter_{};
-
-    bool useBillboard_ = true;
-    bool useAccelerationField_ = true;
-
-    Transform particleUVTransform_{};
-
     const float kDeltaTime_ = 1.0f / 60.0f;
+
+    GPUParticle gpuParticle_;
 
     // -------------------------------------
     // Blend
