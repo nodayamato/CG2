@@ -21,7 +21,7 @@ public:
     void Initialize(DirectXCommon* dxCommon);
 
     /// <summary>
-    /// カメラ行列を更新する
+    /// GPUパーティクルを更新する
     /// </summary>
     /// <param name="viewProjection">ビュー射影行列</param>
     /// <param name="billboardMatrix">ビルボード行列</param>
@@ -38,6 +38,13 @@ public:
     void Finalize();
 
 private:
+
+    /// <summary>
+    /// UAV用Resourceを生成する
+    /// </summary>
+    /// <param name="size">バッファサイズ</param>
+    /// <returns>生成したResource</returns>
+    Microsoft::WRL::ComPtr<ID3D12Resource> CreateUAVResource(uint64_t size);
 
     /// <summary>
     /// パーティクル用Resourceを生成する
@@ -75,9 +82,32 @@ private:
     void CreatePerViewResource();
 
     /// <summary>
+    /// Emitterと時間用Resourceを生成する
+    /// </summary>
+    void CreateEmitterResources();
+
+    /// <summary>
     /// GPUでパーティクルを初期化する
     /// </summary>
     void InitializeParticles();
+
+    /// <summary>
+    /// Emitterの発生間隔を更新する
+    /// </summary>
+    void UpdateEmitter();
+
+    /// <summary>
+    /// GPUでパーティクルを発生させる
+    /// </summary>
+    void EmitParticles();
+
+    /// <summary>
+    /// Resourceの状態を変更する
+    /// </summary>
+    /// <param name="resource">変更するResource</param>
+    /// <param name="before">変更前の状態</param>
+    /// <param name="after">変更後の状態</param>
+    void TransitionResource(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
 
 private:
 
@@ -100,6 +130,35 @@ private:
         Matrix4x4 billboardMatrix;
     };
 
+    // フレームごとの情報
+    struct PerFrame {
+        float time;
+        float deltaTime;
+        float padding[2];
+    };
+
+    // 球状の発生範囲
+    struct EmitterSphere {
+
+        // 発生位置
+        Vector3 translate;
+
+        // 発生半径
+        float radius;
+
+        // 発生数
+        uint32_t count;
+
+        // 発生間隔
+        float frequency;
+
+        // 発生間隔調整用時間
+        float frequencyTime;
+
+        // 発生許可
+        uint32_t emit;
+    };
+
     // パーティクル用頂点
     struct ParticleVertex {
         Vector4 position;
@@ -109,13 +168,22 @@ private:
     // HLSLとのサイズを確認する
     static_assert(sizeof(ParticleCS) == 60);
     static_assert(sizeof(PerView) == 128);
+    static_assert(sizeof(PerFrame) == 16);
+    static_assert(sizeof(EmitterSphere) == 32);
     static_assert(sizeof(ParticleVertex) == 24);
+
+    // -------------------------------------
+    // 定数
+    // -------------------------------------
 
     // 最大パーティクル数
     static constexpr uint32_t kMaxParticles = 1024;
 
     // スレッド数
     static constexpr uint32_t kThreadCount = 1024;
+
+    // 1フレームの経過時間
+    static constexpr float kDeltaTime = 1.0f / 60.0f;
 
     // -------------------------------------
     // 外部クラス
@@ -130,8 +198,14 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> particleResource_;
     Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_;
     Microsoft::WRL::ComPtr<ID3D12Resource> perViewResource_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> emitterResource_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> perFrameResource_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> freeCounterResource_;
 
+    // CPUから書き込むデータ
     PerView* perViewData_ = nullptr;
+    PerFrame* perFrameData_ = nullptr;
+    EmitterSphere* emitterData_ = nullptr;
 
     D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};
 
@@ -147,12 +221,19 @@ private:
     D3D12_CPU_DESCRIPTOR_HANDLE particleUAVCPUHandle_{};
     D3D12_GPU_DESCRIPTOR_HANDLE particleUAVGPUHandle_{};
 
+    D3D12_CPU_DESCRIPTOR_HANDLE freeCounterUAVCPUHandle_{};
+
     // -------------------------------------
     // ComputeShader
     // -------------------------------------
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> computeRootSignature_;
+
+    // 初期化用PSO
     Microsoft::WRL::ComPtr<ID3D12PipelineState> computePipelineState_;
+
+    // 発生用PSO
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> emitPipelineState_;
 
     // -------------------------------------
     // GraphicsShader

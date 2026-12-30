@@ -305,9 +305,10 @@
     <FxCompile Include="resources\shaders\3d\Skybox.VS.hlsl" />
     <FxCompile Include="resources\shaders\3d\Skybox.PS.hlsl" />
     <FxCompile Include="resources\shaders\3d\Skinning.CS.hlsl" />
-    <FxCompile Include="resources\shaders\3d\InitializeParticle.CS.hlsl" />
-    <FxCompile Include="resources\shaders\3d\GPUParticle.VS.hlsl" />
-    <FxCompile Include="resources\shaders\3d\GPUParticle.PS.hlsl" />
+    <FxCompile Include="resources\shaders\particle\InitializeParticle.CS.hlsl" />
+    <FxCompile Include="resources\shaders\particle\GPUParticle.VS.hlsl" />
+    <FxCompile Include="resources\shaders\particle\GPUParticle.PS.hlsl" />
+    <FxCompile Include="resources\shaders\particle\EmitParticle.CS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">
@@ -325,6 +326,7 @@
       <Filter>リソース ファイル</Filter>
     </None>
     <None Include="resources\shaders\3d\Skybox.hlsli" />
-    <None Include="resources\shaders\3d\GPUParticle.hlsli" />
+    <None Include="resources\shaders\particle\GPUParticle.hlsli" />
+    <None Include="resources\shaders\particle\RandomGenerator.hlsli" />
   </ItemGroup>
 </Project>

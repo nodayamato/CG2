@@ -58,10 +58,6 @@ namespace {
     }
 }
 
-// =====================================
-// 初期化
-// =====================================
-
 /// <summary>
 /// GPUパーティクルを初期化する
 /// </summary>
@@ -81,6 +77,9 @@ void GPUParticle::Initialize(DirectXCommon* dxCommon) {
     CreateVertexResource();
     CreatePerViewResource();
 
+    // Emitterと時間用Resourceを生成する
+    CreateEmitterResources();
+
     // RootSignatureを生成する
     CreateRootSignatures();
 
@@ -92,14 +91,14 @@ void GPUParticle::Initialize(DirectXCommon* dxCommon) {
     InitializeParticles();
 }
 
-// =====================================
-// Resource生成
-// =====================================
-
 /// <summary>
-/// パーティクル用Resourceを生成する
+/// UAV用Resourceを生成する
 /// </summary>
-void GPUParticle::CreateParticleResource() {
+/// <param name="size">バッファサイズ</param>
+/// <returns>生成したResource</returns>
+ComPtr<ID3D12Resource> GPUParticle::CreateUAVResource(uint64_t size) {
+
+    ComPtr<ID3D12Resource> resource;
 
     // -------------------------------------
     // Heap
@@ -118,12 +117,8 @@ void GPUParticle::CreateParticleResource() {
 
     D3D12_RESOURCE_DESC resourceDesc{};
 
-    // バッファとして生成する
     resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-
-    // 1024個分の領域を確保する
-    resourceDesc.Width = sizeof(ParticleCS) * kMaxParticles;
-
+    resourceDesc.Width = size;
     resourceDesc.Height = 1;
     resourceDesc.DepthOrArraySize = 1;
     resourceDesc.MipLevels = 1;
@@ -141,18 +136,29 @@ void GPUParticle::CreateParticleResource() {
         &resourceDesc,
         D3D12_RESOURCE_STATE_COMMON,
         nullptr,
-        IID_PPV_ARGS(particleResource_.GetAddressOf())
+        IID_PPV_ARGS(resource.GetAddressOf())
     );
 
-    CheckResult(hr, "GPUParticle Resource Create Failed");
+    CheckResult(hr, "GPUParticle UAV Resource Create Failed");
+
+    return resource;
+}
+
+/// <summary>
+/// パーティクル用Resourceを生成する
+/// </summary>
+void GPUParticle::CreateParticleResource() {
+
+    // 1024個分のParticleを確保する
+    particleResource_ = CreateUAVResource(sizeof(ParticleCS) * kMaxParticles);
+
+    // Counterを1個分確保する
+    freeCounterResource_ = CreateUAVResource(sizeof(int32_t));
 
     // PIXで確認しやすい名前を設定する
     particleResource_->SetName(L"GPUParticle Buffer");
+    freeCounterResource_->SetName(L"GPUParticle FreeCounter");
 }
-
-// =====================================
-// View生成
-// =====================================
 
 /// <summary>
 /// SRVとUAVを生成する
@@ -169,10 +175,8 @@ void GPUParticle::CreateViews() {
 
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
 
-    // SRVとUAVの2個分
-    heapDesc.NumDescriptors = 2;
-
-    // Shaderから参照できるようにする
+    // SRV1個とUAV2個
+    heapDesc.NumDescriptors = 3;
     heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
     HRESULT hr = device->CreateDescriptorHeap(
@@ -182,14 +186,13 @@ void GPUParticle::CreateViews() {
 
     CheckResult(hr, "GPUParticle DescriptorHeap Create Failed");
 
-    // ディスクリプタ1個分のサイズを取得する
+    // ディスクリプタ1個分のサイズ
     UINT descriptorSize = dxCommon_->GetDescriptorSizeSRV();
 
     // -------------------------------------
-    // SRV
+    // Particle SRV
     // -------------------------------------
 
-    // 先頭のハンドルを取得する
     particleSRVCPUHandle_ = descriptorHeap_->GetCPUDescriptorHandleForHeapStart();
     particleSRVGPUHandle_ = descriptorHeap_->GetGPUDescriptorHandleForHeapStart();
 
@@ -205,7 +208,7 @@ void GPUParticle::CreateViews() {
     srvDesc.Buffer.StructureByteStride = sizeof(ParticleCS);
     srvDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
 
-    // 読み取り用SRVを生成する
+    // ParticleのSRVを生成する
     device->CreateShaderResourceView(
         particleResource_.Get(),
         &srvDesc,
@@ -213,10 +216,9 @@ void GPUParticle::CreateViews() {
     );
 
     // -------------------------------------
-    // UAV
+    // Particle UAV
     // -------------------------------------
 
-    // 2番目のハンドルを取得する
     particleUAVCPUHandle_ = particleSRVCPUHandle_;
     particleUAVCPUHandle_.ptr += descriptorSize;
 
@@ -232,21 +234,43 @@ void GPUParticle::CreateViews() {
     uavDesc.Buffer.FirstElement = 0;
     uavDesc.Buffer.NumElements = kMaxParticles;
     uavDesc.Buffer.StructureByteStride = sizeof(ParticleCS);
-    uavDesc.Buffer.CounterOffsetInBytes = 0;
     uavDesc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
 
-    // 書き込み用UAVを生成する
+    // ParticleのUAVを生成する
     device->CreateUnorderedAccessView(
         particleResource_.Get(),
         nullptr,
         &uavDesc,
         particleUAVCPUHandle_
     );
-}
 
-// =====================================
-// 頂点生成
-// =====================================
+    // -------------------------------------
+    // FreeCounter UAV
+    // -------------------------------------
+
+    // 3番目のハンドルを取得する
+    freeCounterUAVCPUHandle_ = particleUAVCPUHandle_;
+    freeCounterUAVCPUHandle_.ptr += descriptorSize;
+
+    D3D12_UNORDERED_ACCESS_VIEW_DESC counterDesc{};
+
+    counterDesc.Format = DXGI_FORMAT_UNKNOWN;
+    counterDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+
+    // Counterは1個だけ確保する
+    counterDesc.Buffer.FirstElement = 0;
+    counterDesc.Buffer.NumElements = 1;
+    counterDesc.Buffer.StructureByteStride = sizeof(int32_t);
+    counterDesc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
+
+    // CounterのUAVを生成する
+    device->CreateUnorderedAccessView(
+        freeCounterResource_.Get(),
+        nullptr,
+        &counterDesc,
+        freeCounterUAVCPUHandle_
+    );
+}
 
 /// <summary>
 /// パーティクル用の頂点を生成する
@@ -284,10 +308,6 @@ void GPUParticle::CreateVertexResource() {
     vertexBufferView_.StrideInBytes = sizeof(ParticleVertex);
 }
 
-// =====================================
-// PerView生成
-// =====================================
-
 /// <summary>
 /// カメラ用Resourceを生成する
 /// </summary>
@@ -310,9 +330,68 @@ void GPUParticle::CreatePerViewResource() {
     perViewData_->billboardMatrix = MakeIdentity4x4();
 }
 
-// =====================================
-// RootSignature
-// =====================================
+/// <summary>
+/// Emitterと時間用Resourceを生成する
+/// </summary>
+void GPUParticle::CreateEmitterResources() {
+
+    // -------------------------------------
+    // Emitter
+    // -------------------------------------
+
+    // Emitter用Resourceを生成する
+    emitterResource_ = dxCommon_->CreateBufferResource(256);
+
+    HRESULT hr = emitterResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&emitterData_)
+    );
+
+    CheckResult(hr, "GPUParticle Emitter Map Failed");
+
+    // 全要素を初期化する
+    *emitterData_ = {};
+
+    // 発生位置
+    emitterData_->translate = { 0.0f, 0.0f, 0.0f };
+
+    // 発生半径
+    emitterData_->radius = 1.0f;
+
+    // 1回の発生数
+    emitterData_->count = 10;
+
+    // 発生間隔
+    emitterData_->frequency = 0.5f;
+
+    // 経過時間
+    emitterData_->frequencyTime = 0.0f;
+
+    // 発生許可
+    emitterData_->emit = 0;
+
+    // -------------------------------------
+    // PerFrame
+    // -------------------------------------
+
+    // 時間用Resourceを生成する
+    perFrameResource_ = dxCommon_->CreateBufferResource(256);
+
+    hr = perFrameResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&perFrameData_)
+    );
+
+    CheckResult(hr, "GPUParticle PerFrame Map Failed");
+
+    // 時間情報を初期化する
+    *perFrameData_ = {};
+
+    perFrameData_->time = 0.0f;
+    perFrameData_->deltaTime = kDeltaTime;
+}
 
 /// <summary>
 /// RootSignatureを生成する
@@ -325,21 +404,32 @@ void GPUParticle::CreateRootSignatures() {
     // ComputeShader
     // -------------------------------------
 
-    // UAV用DescriptorRange
     D3D12_DESCRIPTOR_RANGE uavRange{};
 
     uavRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
     uavRange.BaseShaderRegister = 0;
-    uavRange.NumDescriptors = 1;
+
+    // ParticleとCounterの2個分
+    uavRange.NumDescriptors = 2;
     uavRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER computeParameters[1]{};
+    D3D12_ROOT_PARAMETER computeParameters[3]{};
 
-    // Particle用UAV (u0)
+    // ParticleとCounter用UAV
     computeParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     computeParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     computeParameters[0].DescriptorTable.NumDescriptorRanges = 1;
     computeParameters[0].DescriptorTable.pDescriptorRanges = &uavRange;
+
+    // Emitter用CBV (b0)
+    computeParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    computeParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    computeParameters[1].Descriptor.ShaderRegister = 0;
+
+    // PerFrame用CBV (b1)
+    computeParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    computeParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    computeParameters[2].Descriptor.ShaderRegister = 1;
 
     D3D12_ROOT_SIGNATURE_DESC computeDesc{};
 
@@ -354,7 +444,6 @@ void GPUParticle::CreateRootSignatures() {
     // GraphicsShader
     // -------------------------------------
 
-    // SRV用DescriptorRange
     D3D12_DESCRIPTOR_RANGE srvRange{};
 
     srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -385,21 +474,23 @@ void GPUParticle::CreateRootSignatures() {
     graphicsRootSignature_ = CreateRootSignature(device, graphicsDesc);
 }
 
-// =====================================
-// ComputePipeline
-// =====================================
-
 /// <summary>
 /// ComputeShader用PSOを生成する
 /// </summary>
 void GPUParticle::CreateComputePipeline() {
 
-    const wchar_t* shaderPath = L"resources/shaders/3d/InitializeParticle.CS.hlsl";
+    ID3D12Device* device = dxCommon_->GetDevice();
 
-    // ComputeShaderをコンパイルする
-    auto computeShader = dxCommon_->CompileShader(shaderPath, L"cs_6_0");
+    // -------------------------------------
+    // InitializeParticle
+    // -------------------------------------
 
-    if (computeShader == nullptr) {
+    const wchar_t* initializePath = L"resources/shaders/particle/InitializeParticle.CS.hlsl";
+
+    // 初期化用Shaderをコンパイルする
+    auto initializeShader = dxCommon_->CompileShader(initializePath, L"cs_6_0");
+
+    if (initializeShader == nullptr) {
         throw std::runtime_error("InitializeParticle Compile Failed");
     }
 
@@ -408,24 +499,47 @@ void GPUParticle::CreateComputePipeline() {
     // RootSignatureを設定する
     pipelineDesc.pRootSignature = computeRootSignature_.Get();
 
-    // ComputeShaderを設定する
+    // 初期化用ComputeShader
     pipelineDesc.CS = {
-        computeShader->GetBufferPointer(),
-        computeShader->GetBufferSize()
+        initializeShader->GetBufferPointer(),
+        initializeShader->GetBufferSize()
     };
 
-    // ComputePipelineを生成する
-    HRESULT hr = dxCommon_->GetDevice()->CreateComputePipelineState(
+    // 初期化用PSOを生成する
+    HRESULT hr = device->CreateComputePipelineState(
         &pipelineDesc,
         IID_PPV_ARGS(computePipelineState_.GetAddressOf())
     );
 
-    CheckResult(hr, "GPUParticle ComputePipeline Create Failed");
-}
+    CheckResult(hr, "InitializeParticle PSO Create Failed");
 
-// =====================================
-// GraphicsPipeline
-// =====================================
+    // -------------------------------------
+    // EmitParticle
+    // -------------------------------------
+
+    const wchar_t* emitPath = L"resources/shaders/particle/EmitParticle.CS.hlsl";
+
+    // 発生用Shaderをコンパイルする
+    auto emitShader = dxCommon_->CompileShader(emitPath, L"cs_6_0");
+
+    if (emitShader == nullptr) {
+        throw std::runtime_error("EmitParticle Compile Failed");
+    }
+
+    // 発生用ComputeShader
+    pipelineDesc.CS = {
+        emitShader->GetBufferPointer(),
+        emitShader->GetBufferSize()
+    };
+
+    // 発生用PSOを生成する
+    hr = device->CreateComputePipelineState(
+        &pipelineDesc,
+        IID_PPV_ARGS(emitPipelineState_.GetAddressOf())
+    );
+
+    CheckResult(hr, "EmitParticle PSO Create Failed");
+}
 
 /// <summary>
 /// 描画用PSOを生成する
@@ -436,8 +550,8 @@ void GPUParticle::CreateGraphicsPipeline() {
     // Shader
     // -------------------------------------
 
-    const wchar_t* vsPath = L"resources/shaders/3d/GPUParticle.VS.hlsl";
-    const wchar_t* psPath = L"resources/shaders/3d/GPUParticle.PS.hlsl";
+    const wchar_t* vsPath = L"resources/shaders/particle/GPUParticle.VS.hlsl";
+    const wchar_t* psPath = L"resources/shaders/particle/GPUParticle.PS.hlsl";
 
     // Shaderをコンパイルする
     auto vertexShader = dxCommon_->CompileShader(vsPath, L"vs_6_0");
@@ -511,10 +625,10 @@ void GPUParticle::CreateGraphicsPipeline() {
 
     auto& renderTarget = blendDesc.RenderTarget[0];
 
-    // 通常のアルファブレンド
+    // 加算合成
     renderTarget.BlendEnable = TRUE;
     renderTarget.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-    renderTarget.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+    renderTarget.DestBlend = D3D12_BLEND_ONE;
     renderTarget.BlendOp = D3D12_BLEND_OP_ADD;
 
     renderTarget.SrcBlendAlpha = D3D12_BLEND_ONE;
@@ -587,17 +701,19 @@ void GPUParticle::InitializeParticles() {
     // ResourceBarrier
     // -------------------------------------
 
-    D3D12_RESOURCE_BARRIER barrier{};
+    // Particleを書き込み状態にする
+    TransitionResource(
+        particleResource_.Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
 
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = particleResource_.Get();
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-
-    // 書き込み可能な状態に変更する
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-
-    commandList->ResourceBarrier(1, &barrier);
+    // Counterを書き込み状態にする
+    TransitionResource(
+        freeCounterResource_.Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
 
     // -------------------------------------
     // DescriptorHeap
@@ -613,30 +729,41 @@ void GPUParticle::InitializeParticles() {
     // ComputeShader
     // -------------------------------------
 
-    // RootSignatureを設定する
     commandList->SetComputeRootSignature(computeRootSignature_.Get());
-
-    // PSOを設定する
     commandList->SetPipelineState(computePipelineState_.Get());
 
-    // 書き込み用UAVを設定する
+    // ParticleとCounterのUAVを設定する
     commandList->SetComputeRootDescriptorTable(0, particleUAVGPUHandle_);
+
+    // Emitter用CBVを設定する
+    commandList->SetComputeRootConstantBufferView(1, emitterResource_->GetGPUVirtualAddress());
+
+    // PerFrame用CBVを設定する
+    commandList->SetComputeRootConstantBufferView(2, perFrameResource_->GetGPUVirtualAddress());
 
     // グループ数を計算する
     uint32_t groupCount = (kMaxParticles + kThreadCount - 1) / kThreadCount;
 
-    // GPUで1024個を初期化する
+    // ParticleとCounterを初期化する
     commandList->Dispatch(groupCount, 1, 1);
 
     // -------------------------------------
     // ResourceBarrier
     // -------------------------------------
 
-    // 読み取り可能な状態に変更する
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    // Particleの状態を戻す
+    TransitionResource(
+        particleResource_.Get(),
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_COMMON
+    );
 
-    commandList->ResourceBarrier(1, &barrier);
+    // Counterの状態を戻す
+    TransitionResource(
+        freeCounterResource_.Get(),
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_COMMON
+    );
 
     // -------------------------------------
     // DescriptorHeapを戻す
@@ -646,38 +773,113 @@ void GPUParticle::InitializeParticles() {
         dxCommon_->GetSRVDescriptorHeap()
     };
 
-    // 通常描画用のHeapに戻す
     commandList->SetDescriptorHeaps(1, commonHeaps);
 }
 
-// =====================================
-// 更新
-// =====================================
+/// <summary>
+/// Resourceの状態を変更する
+/// </summary>
+/// <param name="resource">変更するResource</param>
+/// <param name="before">変更前の状態</param>
+/// <param name="after">変更後の状態</param>
+void GPUParticle::TransitionResource(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+
+    D3D12_RESOURCE_BARRIER barrier{};
+
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+
+    // 変更対象のResource
+    barrier.Transition.pResource = resource;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+
+    // 変更前と変更後の状態
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+
+    // Resourceの状態を変更する
+    dxCommon_->GetCommandList()->ResourceBarrier(1, &barrier);
+}
 
 /// <summary>
-/// カメラ行列を更新する
+/// Emitterの発生間隔を更新する
+/// </summary>
+void GPUParticle::UpdateEmitter() {
+
+    // 経過時間を加算する
+    emitterData_->frequencyTime += perFrameData_->deltaTime;
+
+    // 発生間隔を超えた場合
+    if (emitterData_->frequencyTime >= emitterData_->frequency) {
+
+        // 発生間隔分の時間を減らす
+        emitterData_->frequencyTime -= emitterData_->frequency;
+
+        // 発生を許可する
+        emitterData_->emit = 1;
+    }
+    else {
+
+        // 発生を許可しない
+        emitterData_->emit = 0;
+    }
+}
+
+/// <summary>
+/// GPUパーティクルを更新する
 /// </summary>
 /// <param name="viewProjection">ビュー射影行列</param>
 /// <param name="billboardMatrix">ビルボード行列</param>
 void GPUParticle::Update(const Matrix4x4& viewProjection, const Matrix4x4& billboardMatrix) {
 
-    // ビュー射影行列を設定する
-    perViewData_->viewProjection = viewProjection;
+    // -------------------------------------
+    // PerView
+    // -------------------------------------
 
-    // ビルボード行列を設定する
+    // カメラ行列を更新する
+    perViewData_->viewProjection = viewProjection;
     perViewData_->billboardMatrix = billboardMatrix;
+
+    // -------------------------------------
+    // PerFrame
+    // -------------------------------------
+
+    // 1フレームの経過時間
+    perFrameData_->deltaTime = kDeltaTime;
+
+    // 開始時からの経過時間
+    perFrameData_->time += perFrameData_->deltaTime;
+
+    // -------------------------------------
+    // Emitter
+    // -------------------------------------
+
+    UpdateEmitter();
 }
 
-// =====================================
-// 描画
-// =====================================
-
 /// <summary>
-/// GPUパーティクルを描画する
+/// GPUでパーティクルを発生させる
 /// </summary>
-void GPUParticle::Draw() {
+void GPUParticle::EmitParticles() {
 
     auto* commandList = dxCommon_->GetCommandList();
+
+    // -------------------------------------
+    // ResourceBarrier
+    // -------------------------------------
+
+    // Particleを書き込み状態にする
+    TransitionResource(
+        particleResource_.Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
+
+    // Counterを書き込み状態にする
+    TransitionResource(
+        freeCounterResource_.Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
 
     // -------------------------------------
     // DescriptorHeap
@@ -688,6 +890,60 @@ void GPUParticle::Draw() {
     };
 
     commandList->SetDescriptorHeaps(1, heaps);
+
+    // -------------------------------------
+    // ComputeShader
+    // -------------------------------------
+
+    commandList->SetComputeRootSignature(computeRootSignature_.Get());
+
+    // 発生用PSOを設定する
+    commandList->SetPipelineState(emitPipelineState_.Get());
+
+    // ParticleとCounterのUAVを設定する
+    commandList->SetComputeRootDescriptorTable(0, particleUAVGPUHandle_);
+
+    // Emitter用CBVを設定する
+    commandList->SetComputeRootConstantBufferView(1, emitterResource_->GetGPUVirtualAddress());
+
+    // PerFrame用CBVを設定する
+    commandList->SetComputeRootConstantBufferView(2, perFrameResource_->GetGPUVirtualAddress());
+
+    // Particleを発生させる
+    commandList->Dispatch(1, 1, 1);
+
+    // -------------------------------------
+    // ResourceBarrier
+    // -------------------------------------
+
+    // Particleを読み取り状態にする
+    TransitionResource(
+        particleResource_.Get(),
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+    );
+
+    // Counterの状態を戻す
+    TransitionResource(
+        freeCounterResource_.Get(),
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_COMMON
+    );
+}
+
+/// <summary>
+/// GPUパーティクルを描画する
+/// </summary>
+void GPUParticle::Draw() {
+
+    auto* commandList = dxCommon_->GetCommandList();
+
+    // -------------------------------------
+    // Particle発生
+    // -------------------------------------
+
+    // GPUでパーティクルを発生させる
+    EmitParticles();
 
     // -------------------------------------
     // 描画設定
@@ -708,8 +964,19 @@ void GPUParticle::Draw() {
     // カメラ用CBVを設定する
     commandList->SetGraphicsRootConstantBufferView(1, perViewResource_->GetGPUVirtualAddress());
 
-    // 1024個のパーティクルを描画する
+    // 1024個分を描画する
     commandList->DrawInstanced(6, kMaxParticles, 0, 0);
+
+    // -------------------------------------
+    // ResourceBarrier
+    // -------------------------------------
+
+    // 次のフレームに備えて状態を戻す
+    TransitionResource(
+        particleResource_.Get(),
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+        D3D12_RESOURCE_STATE_COMMON
+    );
 
     // -------------------------------------
     // DescriptorHeapを戻す
@@ -723,43 +990,71 @@ void GPUParticle::Draw() {
     commandList->SetDescriptorHeaps(1, commonHeaps);
 }
 
-// =====================================
-// 終了
-// =====================================
-
 /// <summary>
 /// GPUパーティクルを解放する
 /// </summary>
 void GPUParticle::Finalize() {
 
-    // Mapを解除する
-    if (perViewResource_ != nullptr && perViewData_ != nullptr) {
+    // -------------------------------------
+    // Map解除
+    // -------------------------------------
 
+    if (perViewResource_ != nullptr && perViewData_ != nullptr) {
         perViewResource_->Unmap(0, nullptr);
         perViewData_ = nullptr;
     }
 
-    // Resourceを解放する
+    if (emitterResource_ != nullptr && emitterData_ != nullptr) {
+        emitterResource_->Unmap(0, nullptr);
+        emitterData_ = nullptr;
+    }
+
+    if (perFrameResource_ != nullptr && perFrameData_ != nullptr) {
+        perFrameResource_->Unmap(0, nullptr);
+        perFrameData_ = nullptr;
+    }
+
+    // -------------------------------------
+    // Resource
+    // -------------------------------------
+
     particleResource_.Reset();
     vertexResource_.Reset();
     perViewResource_.Reset();
+    emitterResource_.Reset();
+    perFrameResource_.Reset();
+    freeCounterResource_.Reset();
 
-    // DescriptorHeapを解放する
+    // -------------------------------------
+    // DescriptorHeap
+    // -------------------------------------
+
     descriptorHeap_.Reset();
 
-    // ComputeShader関連を解放する
+    // -------------------------------------
+    // ComputeShader
+    // -------------------------------------
+
     computePipelineState_.Reset();
+    emitPipelineState_.Reset();
     computeRootSignature_.Reset();
 
-    // GraphicsShader関連を解放する
+    // -------------------------------------
+    // GraphicsShader
+    // -------------------------------------
+
     graphicsPipelineState_.Reset();
     graphicsRootSignature_.Reset();
 
-    // ハンドルを初期化する
+    // -------------------------------------
+    // 初期化
+    // -------------------------------------
+
     particleSRVCPUHandle_ = {};
     particleSRVGPUHandle_ = {};
     particleUAVCPUHandle_ = {};
     particleUAVGPUHandle_ = {};
+    freeCounterUAVCPUHandle_ = {};
 
     vertexBufferView_ = {};
 
