@@ -8,8 +8,11 @@
 // パーティクル情報
 RWStructuredBuffer<Particle> gParticles : register(u0);
 
-// 未使用のParticle番号
-RWStructuredBuffer<int> gFreeCounter : register(u1);
+// FreeListの末尾番号
+RWStructuredBuffer<int> gFreeListIndex : register(u1);
+
+// 使用可能なパーティクル番号
+RWStructuredBuffer<uint> gFreeList : register(u2);
 
 // Emitter情報
 ConstantBuffer<EmitterSphere> gEmitter : register(b0);
@@ -54,21 +57,29 @@ void main(uint3 DTid : SV_DispatchThreadID)
 
     for (uint countIndex = 0; countIndex < emitCount; ++countIndex)
     {
-        // 未使用のParticle番号
-        int particleIndex;
+        // -------------------------------------
+        // FreeList
+        // -------------------------------------
 
-        // Counterを加算して番号を取得する
-        InterlockedAdd(gFreeCounter[0], 1, particleIndex);
+        // FreeListの末尾番号を取得する
+        int freeListIndex;
 
-        // 最大数を超えた場合
-        if (particleIndex >= int(kMaxParticles))
+        // FreeListIndexを減らす
+        InterlockedAdd(gFreeListIndex[0], -1, freeListIndex);
+
+        // 使用可能な番号があるか確認する
+        if (freeListIndex < 0 || freeListIndex >= int(kMaxParticles))
         {
-            // 取得できなかった分を戻す
+            // 減らした番号を元に戻す
             int previousValue;
-            InterlockedAdd(gFreeCounter[0], -1, previousValue);
+            InterlockedAdd(gFreeListIndex[0], 1, previousValue);
 
+            // 発生処理を終了する
             break;
         }
+
+        // 使用するパーティクル番号を取得する
+        uint particleIndex = gFreeList[freeListIndex];
 
         // Particleを初期化する
         Particle particle = (Particle) 0;
@@ -80,6 +91,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
         // ランダムな大きさを求める
         float scale = generator.Generate1d() * 0.2f + 0.1f;
 
+        // 拡大率を設定する
         particle.scale = float3(scale, scale, scale);
 
         // -------------------------------------
@@ -89,7 +101,10 @@ void main(uint3 DTid : SV_DispatchThreadID)
         // 球の内部にランダムな座標を作る
         float3 randomValue = generator.Generate3d();
 
+        // Z方向を求める
         float z = randomValue.x * 2.0f - 1.0f;
+
+        // 回転角度を求める
         float theta = randomValue.y * 6.2831853f;
 
         // 中心からの距離を求める
@@ -98,11 +113,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
         // 球面上の方向を求める
         float radial = sqrt(max(0.0f, 1.0f - z * z));
 
-        float3 direction = float3(
-            radial * cos(theta),
-            radial * sin(theta),
-            z
-        );
+        float3 direction = float3(radial * cos(theta), radial * sin(theta), z);
 
         // Emitterの位置を反映する
         particle.translate = gEmitter.translate + direction * radius;
@@ -122,7 +133,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
         particle.color.rgb = generator.Generate3d() * 0.7f + 0.3f;
 
         // 光の強さを抑える
-        particle.color.a = 0.5f;
+        particle.color.a = 0.2f;
 
         // -------------------------------------
         // LifeTime

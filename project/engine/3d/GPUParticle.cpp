@@ -149,126 +149,167 @@ ComPtr<ID3D12Resource> GPUParticle::CreateUAVResource(uint64_t size) {
 /// </summary>
 void GPUParticle::CreateParticleResource() {
 
-    // 1024個分のParticleを確保する
+    //-------------------------------------
+    // Particle
+    //-------------------------------------
+
+    // パーティクルの最大数分を確保する
     particleResource_ = CreateUAVResource(sizeof(ParticleCS) * kMaxParticles);
 
-    // Counterを1個分確保する
-    freeCounterResource_ = CreateUAVResource(sizeof(int32_t));
-
-    // PIXで確認しやすい名前を設定する
+    // Resourceに名前を設定する
     particleResource_->SetName(L"GPUParticle Buffer");
-    freeCounterResource_->SetName(L"GPUParticle FreeCounter");
+
+    //-------------------------------------
+    // FreeListIndex
+    //-------------------------------------
+
+    // 次に使用する空き番号を確保する
+    freeListIndexResource_ = CreateUAVResource(sizeof(int32_t));
+
+    // Resourceに名前を設定する
+    freeListIndexResource_->SetName(L"GPUParticle FreeListIndex");
+
+    //-------------------------------------
+    // FreeList
+    //-------------------------------------
+
+    // 使用可能な番号を最大数分確保する
+    freeListResource_ = CreateUAVResource(sizeof(uint32_t) * kMaxParticles);
+
+    // Resourceに名前を設定する
+    freeListResource_->SetName(L"GPUParticle FreeList");
 }
 
 /// <summary>
-/// SRVとUAVを生成する
+/// パーティクル用のSRVとUAVを生成する
 /// </summary>
 void GPUParticle::CreateViews() {
 
-    ID3D12Device* device = dxCommon_->GetDevice();
+    // Deviceを取得する
+    auto device = dxCommon_->GetDevice();
 
-    // -------------------------------------
+    //-------------------------------------
     // DescriptorHeap
-    // -------------------------------------
+    //-------------------------------------
 
+    // DescriptorHeapの設定
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-
-    // SRV1個とUAV2個
-    heapDesc.NumDescriptors = 3;
+    heapDesc.NumDescriptors = 4;
     heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
+    // DescriptorHeapを生成する
     HRESULT hr = device->CreateDescriptorHeap(
         &heapDesc,
         IID_PPV_ARGS(descriptorHeap_.GetAddressOf())
     );
 
-    CheckResult(hr, "GPUParticle DescriptorHeap Create Failed");
+    CheckResult(hr, "GPUParticle DescriptorHeap");
 
-    // ディスクリプタ1個分のサイズ
-    UINT descriptorSize = dxCommon_->GetDescriptorSizeSRV();
+    // Descriptorのサイズを取得する
+    UINT descriptorSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-    // -------------------------------------
+    // Heapの先頭を取得する
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = descriptorHeap_->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = descriptorHeap_->GetGPUDescriptorHandleForHeapStart();
+
+    //-------------------------------------
     // Particle SRV
-    // -------------------------------------
+    //-------------------------------------
 
-    particleSRVCPUHandle_ = descriptorHeap_->GetCPUDescriptorHandleForHeapStart();
-    particleSRVGPUHandle_ = descriptorHeap_->GetGPUDescriptorHandleForHeapStart();
+    // SRVのハンドルを取得する
+    particleSRVCPUHandle_ = cpuHandle;
+    particleSRVGPUHandle_ = gpuHandle;
 
+    // SRVの設定
     D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-
     srvDesc.Format = DXGI_FORMAT_UNKNOWN;
     srvDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
     srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-
-    // StructuredBufferの設定
     srvDesc.Buffer.FirstElement = 0;
     srvDesc.Buffer.NumElements = kMaxParticles;
     srvDesc.Buffer.StructureByteStride = sizeof(ParticleCS);
-    srvDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
 
-    // ParticleのSRVを生成する
+    // パーティクル用SRVを生成する
     device->CreateShaderResourceView(
         particleResource_.Get(),
         &srvDesc,
         particleSRVCPUHandle_
     );
 
-    // -------------------------------------
+    //-------------------------------------
     // Particle UAV
-    // -------------------------------------
+    //-------------------------------------
 
-    particleUAVCPUHandle_ = particleSRVCPUHandle_;
+    // 次のDescriptorに移動する
+    particleUAVCPUHandle_ = cpuHandle;
     particleUAVCPUHandle_.ptr += descriptorSize;
 
-    particleUAVGPUHandle_ = particleSRVGPUHandle_;
+    particleUAVGPUHandle_ = gpuHandle;
     particleUAVGPUHandle_.ptr += descriptorSize;
 
-    D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc{};
+    // UAVの設定
+    D3D12_UNORDERED_ACCESS_VIEW_DESC particleUAVDesc{};
+    particleUAVDesc.Format = DXGI_FORMAT_UNKNOWN;
+    particleUAVDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+    particleUAVDesc.Buffer.FirstElement = 0;
+    particleUAVDesc.Buffer.NumElements = kMaxParticles;
+    particleUAVDesc.Buffer.StructureByteStride = sizeof(ParticleCS);
 
-    uavDesc.Format = DXGI_FORMAT_UNKNOWN;
-    uavDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-
-    // RWStructuredBufferの設定
-    uavDesc.Buffer.FirstElement = 0;
-    uavDesc.Buffer.NumElements = kMaxParticles;
-    uavDesc.Buffer.StructureByteStride = sizeof(ParticleCS);
-    uavDesc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
-
-    // ParticleのUAVを生成する
+    // パーティクル用UAVを生成する
     device->CreateUnorderedAccessView(
         particleResource_.Get(),
         nullptr,
-        &uavDesc,
+        &particleUAVDesc,
         particleUAVCPUHandle_
     );
 
-    // -------------------------------------
-    // FreeCounter UAV
-    // -------------------------------------
+    //-------------------------------------
+    // FreeListIndex UAV
+    //-------------------------------------
 
-    // 3番目のハンドルを取得する
-    freeCounterUAVCPUHandle_ = particleUAVCPUHandle_;
-    freeCounterUAVCPUHandle_.ptr += descriptorSize;
+    // 次のDescriptorに移動する
+    freeListIndexUAVCPUHandle_ = cpuHandle;
+    freeListIndexUAVCPUHandle_.ptr += descriptorSize * 2;
 
-    D3D12_UNORDERED_ACCESS_VIEW_DESC counterDesc{};
+    // UAVの設定
+    D3D12_UNORDERED_ACCESS_VIEW_DESC freeListIndexUAVDesc{};
+    freeListIndexUAVDesc.Format = DXGI_FORMAT_UNKNOWN;
+    freeListIndexUAVDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+    freeListIndexUAVDesc.Buffer.FirstElement = 0;
+    freeListIndexUAVDesc.Buffer.NumElements = 1;
+    freeListIndexUAVDesc.Buffer.StructureByteStride = sizeof(int32_t);
 
-    counterDesc.Format = DXGI_FORMAT_UNKNOWN;
-    counterDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-
-    // Counterは1個だけ確保する
-    counterDesc.Buffer.FirstElement = 0;
-    counterDesc.Buffer.NumElements = 1;
-    counterDesc.Buffer.StructureByteStride = sizeof(int32_t);
-    counterDesc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
-
-    // CounterのUAVを生成する
+    // FreeListIndex用UAVを生成する
     device->CreateUnorderedAccessView(
-        freeCounterResource_.Get(),
+        freeListIndexResource_.Get(),
         nullptr,
-        &counterDesc,
-        freeCounterUAVCPUHandle_
+        &freeListIndexUAVDesc,
+        freeListIndexUAVCPUHandle_
+    );
+
+    //-------------------------------------
+    // FreeList UAV
+    //-------------------------------------
+
+    // 次のDescriptorに移動する
+    freeListUAVCPUHandle_ = cpuHandle;
+    freeListUAVCPUHandle_.ptr += descriptorSize * 3;
+
+    // UAVの設定
+    D3D12_UNORDERED_ACCESS_VIEW_DESC freeListUAVDesc{};
+    freeListUAVDesc.Format = DXGI_FORMAT_UNKNOWN;
+    freeListUAVDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+    freeListUAVDesc.Buffer.FirstElement = 0;
+    freeListUAVDesc.Buffer.NumElements = kMaxParticles;
+    freeListUAVDesc.Buffer.StructureByteStride = sizeof(uint32_t);
+
+    // FreeList用UAVを生成する
+    device->CreateUnorderedAccessView(
+        freeListResource_.Get(),
+        nullptr,
+        &freeListUAVDesc,
+        freeListUAVCPUHandle_
     );
 }
 
@@ -409,13 +450,13 @@ void GPUParticle::CreateRootSignatures() {
     uavRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
     uavRange.BaseShaderRegister = 0;
 
-    // ParticleとCounterの2個分
-    uavRange.NumDescriptors = 2;
+    // Particle・FreeListIndex・FreeListの3個分
+    uavRange.NumDescriptors = 3;
     uavRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
     D3D12_ROOT_PARAMETER computeParameters[3]{};
 
-    // ParticleとCounter用UAV
+    // ParticleとFreeList用UAV
     computeParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     computeParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     computeParameters[0].DescriptorTable.NumDescriptorRanges = 1;
@@ -739,9 +780,16 @@ void GPUParticle::InitializeParticles() {
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS
     );
 
-    // Counterを書き込み状態にする
+    // FreeListIndexを書き込み状態にする
     TransitionResource(
-        freeCounterResource_.Get(),
+        freeListIndexResource_.Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
+
+    // FreeListを書き込み状態にする
+    TransitionResource(
+        freeListResource_.Get(),
         D3D12_RESOURCE_STATE_COMMON,
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS
     );
@@ -750,20 +798,22 @@ void GPUParticle::InitializeParticles() {
     // DescriptorHeap
     // -------------------------------------
 
-    ID3D12DescriptorHeap* heaps[] = {
-        descriptorHeap_.Get()
-    };
+    ID3D12DescriptorHeap* heaps[] = { descriptorHeap_.Get() };
 
+    // パーティクル用Heapを設定する
     commandList->SetDescriptorHeaps(1, heaps);
 
     // -------------------------------------
     // ComputeShader
     // -------------------------------------
 
+    // RootSignatureを設定する
     commandList->SetComputeRootSignature(computeRootSignature_.Get());
+
+    // 初期化用PSOを設定する
     commandList->SetPipelineState(computePipelineState_.Get());
 
-    // ParticleとCounterのUAVを設定する
+    // 3つのUAVを設定する
     commandList->SetComputeRootDescriptorTable(0, particleUAVGPUHandle_);
 
     // Emitter用CBVを設定する
@@ -775,7 +825,7 @@ void GPUParticle::InitializeParticles() {
     // グループ数を計算する
     uint32_t groupCount = (kMaxParticles + kThreadCount - 1) / kThreadCount;
 
-    // ParticleとCounterを初期化する
+    // ParticleとFreeListを初期化する
     commandList->Dispatch(groupCount, 1, 1);
 
     // -------------------------------------
@@ -789,9 +839,16 @@ void GPUParticle::InitializeParticles() {
         D3D12_RESOURCE_STATE_COMMON
     );
 
-    // Counterの状態を戻す
+    // FreeListIndexの状態を戻す
     TransitionResource(
-        freeCounterResource_.Get(),
+        freeListIndexResource_.Get(),
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_COMMON
+    );
+
+    // FreeListの状態を戻す
+    TransitionResource(
+        freeListResource_.Get(),
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
         D3D12_RESOURCE_STATE_COMMON
     );
@@ -800,10 +857,9 @@ void GPUParticle::InitializeParticles() {
     // DescriptorHeapを戻す
     // -------------------------------------
 
-    ID3D12DescriptorHeap* commonHeaps[] = {
-        dxCommon_->GetSRVDescriptorHeap()
-    };
+    ID3D12DescriptorHeap* commonHeaps[] = { dxCommon_->GetSRVDescriptorHeap() };
 
+    // 通常描画用のHeapに戻す
     commandList->SetDescriptorHeaps(1, commonHeaps);
 }
 
@@ -893,11 +949,11 @@ void GPUParticle::Update(const Matrix4x4& viewProjection, const Matrix4x4& billb
 void GPUParticle::EmitParticles() {
 
     // コマンドリストを取得する
-    auto commandList = dxCommon_->GetCommandList();
+    auto* commandList = dxCommon_->GetCommandList();
 
-    //-------------------------------------
+    // -------------------------------------
     // ResourceBarrier
-    //-------------------------------------
+    // -------------------------------------
 
     // パーティクルをUAVに変更する
     TransitionResource(
@@ -906,24 +962,31 @@ void GPUParticle::EmitParticles() {
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS
     );
 
-    // カウンターをUAVに変更する
+    // FreeListIndexをUAVに変更する
     TransitionResource(
-        freeCounterResource_.Get(),
+        freeListIndexResource_.Get(),
         D3D12_RESOURCE_STATE_COMMON,
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS
     );
 
-    //-------------------------------------
+    // FreeListをUAVに変更する
+    TransitionResource(
+        freeListResource_.Get(),
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+    );
+
+    // -------------------------------------
     // DescriptorHeap
-    //-------------------------------------
+    // -------------------------------------
 
     // パーティクル用Heapを設定する
     ID3D12DescriptorHeap* descriptorHeaps[] = { descriptorHeap_.Get() };
     commandList->SetDescriptorHeaps(1, descriptorHeaps);
 
-    //-------------------------------------
+    // -------------------------------------
     // ComputeShader
-    //-------------------------------------
+    // -------------------------------------
 
     // RootSignatureを設定する
     commandList->SetComputeRootSignature(computeRootSignature_.Get());
@@ -931,7 +994,7 @@ void GPUParticle::EmitParticles() {
     // 発生用PipelineStateを設定する
     commandList->SetPipelineState(emitPipelineState_.Get());
 
-    // パーティクルのUAVを設定する
+    // 3つのUAVを設定する
     commandList->SetComputeRootDescriptorTable(0, particleUAVGPUHandle_);
 
     // Emitterの情報を設定する
@@ -950,28 +1013,26 @@ void GPUParticle::EmitParticles() {
 void GPUParticle::UpdateParticles() {
 
     // コマンドリストを取得する
-    auto commandList = dxCommon_->GetCommandList();
+    auto* commandList = dxCommon_->GetCommandList();
 
-    //-------------------------------------
+    // -------------------------------------
     // UAV Barrier
-    //-------------------------------------
+    // -------------------------------------
 
     // UAV Barrierの設定
     D3D12_RESOURCE_BARRIER barrier{};
-
-    // UAV用Barrierを設定する
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
     barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 
-    // 対象のResourceを設定する
-    barrier.UAV.pResource = particleResource_.Get();
+    // すべてのUAVを対象にする
+    barrier.UAV.pResource = nullptr;
 
-    // パーティクルの発生完了を保証する
+    // 発生処理の完了を保証する
     commandList->ResourceBarrier(1, &barrier);
 
-    //-------------------------------------
+    // -------------------------------------
     // ComputeShader
-    //-------------------------------------
+    // -------------------------------------
 
     // RootSignatureを設定する
     commandList->SetComputeRootSignature(computeRootSignature_.Get());
@@ -979,7 +1040,7 @@ void GPUParticle::UpdateParticles() {
     // 更新用PipelineStateを設定する
     commandList->SetPipelineState(updatePipelineState_.Get());
 
-    // パーティクルのUAVを設定する
+    // 3つのUAVを設定する
     commandList->SetComputeRootDescriptorTable(0, particleUAVGPUHandle_);
 
     // Emitterの情報を設定する
@@ -988,12 +1049,15 @@ void GPUParticle::UpdateParticles() {
     // フレーム情報を設定する
     commandList->SetComputeRootConstantBufferView(2, perFrameResource_->GetGPUVirtualAddress());
 
-    // 全パーティクルを更新する
-    commandList->Dispatch((kMaxParticles + kThreadCount - 1) / kThreadCount, 1, 1);
+    // グループ数を計算する
+    uint32_t groupCount = (kMaxParticles + kThreadCount - 1) / kThreadCount;
 
-    //-------------------------------------
+    // 全パーティクルを更新する
+    commandList->Dispatch(groupCount, 1, 1);
+
+    // -------------------------------------
     // ResourceBarrier
-    //-------------------------------------
+    // -------------------------------------
 
     // パーティクルをSRVに変更する
     TransitionResource(
@@ -1002,9 +1066,16 @@ void GPUParticle::UpdateParticles() {
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
     );
 
-    // カウンターをCOMMONに戻す
+    // FreeListIndexをCOMMONに戻す
     TransitionResource(
-        freeCounterResource_.Get(),
+        freeListIndexResource_.Get(),
+        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        D3D12_RESOURCE_STATE_COMMON
+    );
+
+    // FreeListをCOMMONに戻す
+    TransitionResource(
+        freeListResource_.Get(),
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
         D3D12_RESOURCE_STATE_COMMON
     );
@@ -1100,48 +1171,61 @@ void GPUParticle::Finalize() {
     // Resource
     // -------------------------------------
 
+    // パーティクル用Resourceを解放する
     particleResource_.Reset();
     vertexResource_.Reset();
     perViewResource_.Reset();
     emitterResource_.Reset();
     perFrameResource_.Reset();
-    freeCounterResource_.Reset();
+
+    // FreeList用Resourceを解放する
+    freeListIndexResource_.Reset();
+    freeListResource_.Reset();
 
     // -------------------------------------
     // DescriptorHeap
     // -------------------------------------
 
+    // DescriptorHeapを解放する
     descriptorHeap_.Reset();
 
     // -------------------------------------
     // ComputeShader
     // -------------------------------------
 
+    // ComputeShader用PSOを解放する
     computePipelineState_.Reset();
     emitPipelineState_.Reset();
+    updatePipelineState_.Reset();
+
+    // RootSignatureを解放する
     computeRootSignature_.Reset();
 
     // -------------------------------------
     // GraphicsShader
     // -------------------------------------
 
+    // 描画用PSOを解放する
     graphicsPipelineState_.Reset();
-    graphicsRootSignature_.Reset();
 
-    // 更新用PipelineStateの解放
-    updatePipelineState_.Reset();
+    // RootSignatureを解放する
+    graphicsRootSignature_.Reset();
 
     // -------------------------------------
     // 初期化
     // -------------------------------------
 
+    // DescriptorHandleを初期化する
     particleSRVCPUHandle_ = {};
     particleSRVGPUHandle_ = {};
     particleUAVCPUHandle_ = {};
     particleUAVGPUHandle_ = {};
-    freeCounterUAVCPUHandle_ = {};
+    freeListIndexUAVCPUHandle_ = {};
+    freeListUAVCPUHandle_ = {};
 
+    // VertexBufferViewを初期化する
     vertexBufferView_ = {};
 
+    // DirectX共通処理を解除する
     dxCommon_ = nullptr;
 }

@@ -7,8 +7,11 @@
 // パーティクル情報
 RWStructuredBuffer<Particle> gParticles : register(u0);
 
-// 未使用のParticle番号
-RWStructuredBuffer<int> gFreeCounter : register(u1);
+// FreeListの末尾番号
+RWStructuredBuffer<int> gFreeListIndex : register(u1);
+
+// 使用可能なパーティクル番号
+RWStructuredBuffer<uint> gFreeList : register(u2);
 
 // =====================================
 // 初期化
@@ -26,12 +29,28 @@ void main(uint3 DTid : SV_DispatchThreadID)
         return;
     }
 
+    // -------------------------------------
+    // Particle
+    // -------------------------------------
+
     // 全要素を0で初期化する
     gParticles[particleIndex] = (Particle) 0;
 
-    // Counterは0番のスレッドで初期化する
+    // -------------------------------------
+    // FreeList
+    // -------------------------------------
+
+    // 使用可能な番号を登録する
+    gFreeList[particleIndex] = particleIndex;
+
+    // -------------------------------------
+    // FreeListIndex
+    // -------------------------------------
+
+    // 最初のスレッドだけ初期化する
     if (particleIndex == 0)
     {
-        gFreeCounter[0] = 0;
+        // FreeListの末尾番号を設定する
+        gFreeListIndex[0] = int(kMaxParticles) - 1;
     }
 }

@@ -205,7 +205,15 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> perViewResource_;
     Microsoft::WRL::ComPtr<ID3D12Resource> emitterResource_;
     Microsoft::WRL::ComPtr<ID3D12Resource> perFrameResource_;
-    Microsoft::WRL::ComPtr<ID3D12Resource> freeCounterResource_;
+
+    //-------------------------------------
+    // FreeList
+    //-------------------------------------
+
+    // 次に使用する空き番号を管理する
+    Microsoft::WRL::ComPtr<ID3D12Resource> freeListIndexResource_;
+    // 使用可能なパーティクル番号を管理する
+    Microsoft::WRL::ComPtr<ID3D12Resource> freeListResource_;
 
     // CPUから書き込むデータ
     PerView* perViewData_ = nullptr;
@@ -226,7 +234,11 @@ private:
     D3D12_CPU_DESCRIPTOR_HANDLE particleUAVCPUHandle_{};
     D3D12_GPU_DESCRIPTOR_HANDLE particleUAVGPUHandle_{};
 
-    D3D12_CPU_DESCRIPTOR_HANDLE freeCounterUAVCPUHandle_{};
+    // FreeListIndex用UAV
+    D3D12_CPU_DESCRIPTOR_HANDLE freeListIndexUAVCPUHandle_{};
+
+    // FreeList用UAV
+    D3D12_CPU_DESCRIPTOR_HANDLE freeListUAVCPUHandle_{};
 
     // -------------------------------------
     // ComputeShader
