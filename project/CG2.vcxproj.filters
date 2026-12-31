@@ -309,6 +309,7 @@
     <FxCompile Include="resources\shaders\particle\GPUParticle.VS.hlsl" />
     <FxCompile Include="resources\shaders\particle\GPUParticle.PS.hlsl" />
     <FxCompile Include="resources\shaders\particle\EmitParticle.CS.hlsl" />
+    <FxCompile Include="resources\shaders\particle\UpdateParticle.CS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">

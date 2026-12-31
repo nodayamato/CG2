@@ -102,6 +102,11 @@ private:
     void EmitParticles();
 
     /// <summary>
+    /// パーティクルを更新する
+    /// </summary>
+    void UpdateParticles();
+
+    /// <summary>
     /// Resourceの状態を変更する
     /// </summary>
     /// <param name="resource">変更するResource</param>
@@ -227,13 +232,17 @@ private:
     // ComputeShader
     // -------------------------------------
 
+    // ComputeShader用RootSignature
     Microsoft::WRL::ComPtr<ID3D12RootSignature> computeRootSignature_;
 
-    // 初期化用PSO
+    // 初期化用PipelineState
     Microsoft::WRL::ComPtr<ID3D12PipelineState> computePipelineState_;
 
-    // 発生用PSO
+    // 発生用PipelineState
     Microsoft::WRL::ComPtr<ID3D12PipelineState> emitPipelineState_;
+
+    // 更新用PipelineState
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> updatePipelineState_;
 
     // -------------------------------------
     // GraphicsShader
