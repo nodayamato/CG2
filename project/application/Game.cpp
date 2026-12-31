@@ -21,6 +21,8 @@
 #include "engine/base/SrvManager.h"
 #include "engine/base/ImGuiManager.h"
 #include "engine/base/D3DResourceLeakChecker.h"
+#include "engine/postEffect/RenderTexture.h"
+#include "engine/postEffect/PostEffect.h"
 
 #include <wrl.h>
 #include <memory>
@@ -111,6 +113,16 @@ struct Game::Impl {
     DirectXCommon dxCommon;
     SrvManager srvManager;
     ImGuiManager imguiManager;
+
+    // -------------------------------------
+    // PostEffect
+    // -------------------------------------
+
+    // オフスクリーン描画
+    RenderTexture renderTexture;
+
+    // ポストエフェクト
+    PostEffect postEffect;
 
     ParticleManager particleManager;
 
@@ -270,6 +282,16 @@ void Game::Impl::Initialize() {
 
     // 最初はタイトルシーン
     sceneManager.Initialize(SceneType::Title);
+
+    // -------------------------------------
+    // PostEffect
+    // -------------------------------------
+
+    // RenderTextureを初期化する
+    renderTexture.Initialize(&dxCommon, &srvManager);
+
+    // PostEffectを初期化する
+    postEffect.Initialize(&dxCommon);
 }
 
 // =====================================
@@ -295,27 +317,54 @@ void Game::Impl::Update() {
     imguiManager.End();
 }
 
-// =====================================
-// 描画
-// =====================================
+/// <summary>
+/// 描画処理
+/// </summary>
 void Game::Impl::Draw() {
 
+    // 終了要求を確認する
     if (winApp.IsEndRequested()) {
         return;
     }
 
-    // 描画開始
-    dxCommon.PreDraw();
+    // -------------------------------------
+    // OffscreenRendering
+    // -------------------------------------
 
-    // 現在のシーンを描画
+    // RenderTextureへの描画を開始する
+    renderTexture.PreDraw();
+
+    // 現在のシーンを描画する
     sceneManager.Draw();
 
-    // ImGui描画
+    // RenderTextureへの描画を終了する
+    renderTexture.PostDraw();
+
+    // -------------------------------------
+    // PostEffect
+    // -------------------------------------
+
+    // バックバッファへの描画を開始する
+    dxCommon.PreDraw(false);
+
+    // RenderTextureを画面全体に描画する
+    postEffect.Draw(renderTexture.GetSRVGPUHandle());
+
+    // -------------------------------------
+    // ImGui
+    // -------------------------------------
+
+    // ImGuiを描画する
     imguiManager.Draw();
 
+    // -------------------------------------
     // 描画終了
+    // -------------------------------------
+
+    // 描画を終了する
     dxCommon.PostDraw();
 
+    // 転送用Resourceを解放する
     if (!isSpriteTextureUploadReleased) {
         textureManager.ReleaseUploadResources();
         isSpriteTextureUploadReleased = true;
@@ -344,6 +393,16 @@ void Game::Impl::Finalize() {
 
     // ImGui終了
     imguiManager.Finalize();
+
+    // -------------------------------------
+    // PostEffect
+    // -------------------------------------
+
+    // PostEffectを解放する
+    postEffect.Finalize();
+
+    // RenderTextureを解放する
+    renderTexture.Finalize();
 
     // SRV終了
     srvManager.Finalize();

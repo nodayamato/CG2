@@ -30,11 +30,24 @@ public:
     // 終了処理
     void Finalize();
 
-    // 描画前処理
-    void PreDraw();
+    /// <summary>
+    /// 描画前処理
+    /// </summary>
+    /// <param name="useDepth">深度バッファを使用するか</param>
+    void PreDraw(bool useDepth = true);
 
-    // 描画後処理
+    /// <summary>
+    /// 描画後処理
+    /// </summary>
     void PostDraw();
+
+    /// <summary>
+    /// 描画先を設定する
+    /// </summary>
+    /// <param name="rtvHandle">描画先のRTV</param>
+    /// <param name="clearColor">クリア色</param>
+    /// <param name="useDepth">深度バッファを使用するか</param>
+    void SetRenderTarget(D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle, const float* clearColor, bool useDepth);
 
     // デバイス取得
     ID3D12Device* GetDevice() const {

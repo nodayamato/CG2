@@ -144,6 +144,12 @@
     <ClCompile Include="engine\3d\GPUParticle.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="engine\postEffect\PostEffect.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
+    <ClCompile Include="engine\postEffect\RenderTexture.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\base\ConvertString.h">
@@ -281,6 +287,12 @@
     <ClInclude Include="engine\3d\GPUParticle.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="engine\postEffect\PostEffect.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\postEffect\RenderTexture.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="resources\shaders\3d\Object3d.PS.hlsl">
@@ -310,6 +322,8 @@
     <FxCompile Include="resources\shaders\particle\GPUParticle.PS.hlsl" />
     <FxCompile Include="resources\shaders\particle\EmitParticle.CS.hlsl" />
     <FxCompile Include="resources\shaders\particle\UpdateParticle.CS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\CopyImage.VS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\CopyImage.PS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">
@@ -329,5 +343,6 @@
     <None Include="resources\shaders\3d\Skybox.hlsli" />
     <None Include="resources\shaders\particle\GPUParticle.hlsli" />
     <None Include="resources\shaders\particle\RandomGenerator.hlsli" />
+    <None Include="resources\shaders\postEffect\CopyImage.hlsli" />
   </ItemGroup>
 </Project>

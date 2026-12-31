@@ -219,7 +219,10 @@ void DirectXCommon::CreateDescriptorHeaps() {
     // RTV
     D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
     rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    rtvDesc.NumDescriptors = kBackBufferCount;
+
+    // RenderTexture用のRTVを追加する
+    rtvDesc.NumDescriptors = kBackBufferCount + 1;
+
     rtvDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
     hr = device_->CreateDescriptorHeap(
@@ -424,75 +427,46 @@ DirectXCommon::GetSRVGPUDescriptorHandle(
     return handle;
 }
 
-// =====================================
-// 描画前処理
-// =====================================
-void DirectXCommon::PreDraw() {
+/// <summary>
+/// 描画前処理
+/// </summary>
+/// <param name="useDepth">深度バッファを使用するか</param>
+void DirectXCommon::PreDraw(bool useDepth) {
 
-    UINT backBufferIndex =
-        swapChain_->GetCurrentBackBufferIndex();
+    // 現在のバックバッファ番号を取得する
+    UINT backBufferIndex = swapChain_->GetCurrentBackBufferIndex();
 
     assert(backBufferIndex < kBackBufferCount);
 
-    // Present → RenderTarget
+    // -------------------------------------
+    // ResourceBarrier
+    // -------------------------------------
+
+    // ResourceBarrierを設定する
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource =
-        swapChainResources_[backBufferIndex].Get();
-    barrier.Transition.Subresource =
-        D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore =
-        D3D12_RESOURCE_STATE_PRESENT;
-    barrier.Transition.StateAfter =
-        D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 
+    // 変更対象のバックバッファを設定する
+    barrier.Transition.pResource = swapChainResources_[backBufferIndex].Get();
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+
+    // 描画できる状態に変更する
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+
+    // Resourceの状態を変更する
     commandList_->ResourceBarrier(1, &barrier);
 
-    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle =
-        dsvDescriptorHeap_->GetCPUDescriptorHandleForHeapStart();
+    // -------------------------------------
+    // RenderTarget
+    // -------------------------------------
 
-    // 描画先設定
-    commandList_->OMSetRenderTargets(
-        1,
-        &rtvHandles_[backBufferIndex],
-        FALSE,
-        &dsvHandle
-    );
+    // クリア色を設定する
+    const float clearColor[] = { 0.1f, 0.25f, 0.5f, 1.0f };
 
-    // 画面クリア
-    const float clearColor[] = {
-        0.1f, 0.25f, 0.5f, 1.0f
-    };
-
-    commandList_->ClearRenderTargetView(
-        rtvHandles_[backBufferIndex],
-        clearColor,
-        0,
-        nullptr
-    );
-
-    // 深度クリア
-    commandList_->ClearDepthStencilView(
-        dsvHandle,
-        D3D12_CLEAR_FLAG_DEPTH,
-        1.0f,
-        0,
-        0,
-        nullptr
-    );
-
-    // SRVヒープの設定
-    ID3D12DescriptorHeap* descriptorHeaps[] = {
-        srvDescriptorHeap_.Get()
-    };
-
-    commandList_->SetDescriptorHeaps(
-        1,
-        descriptorHeaps
-    );
-
-    commandList_->RSSetViewports(1, &viewport_);
-    commandList_->RSSetScissorRects(1, &scissorRect_);
+    // バックバッファを描画先にする
+    SetRenderTarget(rtvHandles_[backBufferIndex], clearColor, useDepth);
 }
 
 // =====================================
@@ -572,6 +546,58 @@ void DirectXCommon::PostDraw() {
         nullptr
     );
     assert(SUCCEEDED(hr));
+}
+
+/// <summary>
+/// 描画先を設定する
+/// </summary>
+/// <param name="rtvHandle">描画先のRTV</param>
+/// <param name="clearColor">クリア色</param>
+/// <param name="useDepth">深度バッファを使用するか</param>
+void DirectXCommon::SetRenderTarget(D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle, const float* clearColor, bool useDepth) {
+
+    // -------------------------------------
+    // RenderTarget
+    // -------------------------------------
+
+    if (useDepth) {
+
+        // DSVハンドルを取得する
+        D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = dsvDescriptorHeap_->GetCPUDescriptorHandleForHeapStart();
+
+        // RTVとDSVを設定する
+        commandList_->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
+
+        // 深度バッファをクリアする
+        commandList_->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+    }
+    else {
+
+        // RTVだけを設定する
+        commandList_->OMSetRenderTargets(1, &rtvHandle, FALSE, nullptr);
+    }
+
+    // 描画先をクリアする
+    commandList_->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
+
+    // -------------------------------------
+    // DescriptorHeap
+    // -------------------------------------
+
+    // SRVヒープを設定する
+    ID3D12DescriptorHeap* descriptorHeaps[] = { srvDescriptorHeap_.Get() };
+    commandList_->SetDescriptorHeaps(1, descriptorHeaps);
+
+    // -------------------------------------
+    // Viewport
+    // -------------------------------------
+
+    // ビューポートを設定する
+    commandList_->RSSetViewports(1, &viewport_);
+
+    // シザー矩形を設定する
+    commandList_->RSSetScissorRects(1, &scissorRect_);
 }
 
 // =====================================
