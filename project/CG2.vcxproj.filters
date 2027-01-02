@@ -331,6 +331,7 @@
     <FxCompile Include="resources\shaders\postEffect\GaussianFilter.PS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\LuminanceBasedOutline.PS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\DepthBasedOutline.PS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\RadialBlur.PS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">

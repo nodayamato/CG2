@@ -32,6 +32,7 @@ public:
         GaussianFilter,
         LuminanceBasedOutline,
         DepthBasedOutline,
+        RadialBlur,
         Count
     };
 
@@ -82,6 +83,22 @@ public:
         float strength = 1.0f;
         int32_t showEdge = 0;
         float padding[2]{};
+    };
+
+    // -------------------------------------
+    // RadialBlur
+    // -------------------------------------
+
+    struct RadialBlurParameter {
+
+        // ぼかしの中心座標
+        float center[2] = { 0.5f, 0.5f };
+
+        // ぼかしの幅
+        float blurWidth = 0.01f;
+
+        // サンプリング回数
+        int32_t numSamples = 10;
     };
 
 public:
@@ -236,6 +253,13 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12Resource> depthOutlineResource_;
     DepthOutlineParameter* depthOutlineData_ = nullptr;
+
+    // -------------------------------------
+    // RadialBlur
+    // -------------------------------------
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> radialBlurResource_;
+    RadialBlurParameter* radialBlurData_ = nullptr;
 
     // -------------------------------------
     // Depth SRV

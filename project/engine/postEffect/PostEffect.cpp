@@ -183,7 +183,8 @@ void PostEffect::CreatePipelineStates() {
         L"resources/shaders/postEffect/BoxFilter.PS.hlsl",
         L"resources/shaders/postEffect/GaussianFilter.PS.hlsl",
         L"resources/shaders/postEffect/LuminanceBasedOutline.PS.hlsl",
-        L"resources/shaders/postEffect/DepthBasedOutline.PS.hlsl"
+        L"resources/shaders/postEffect/DepthBasedOutline.PS.hlsl",
+        L"resources/shaders/postEffect/RadialBlur.PS.hlsl"
     };
 
     // Shaderの数を確認する
@@ -192,6 +193,7 @@ void PostEffect::CreatePipelineStates() {
     // VertexShaderをコンパイルする
     auto vertexShader = dxCommon_->CompileShader(vsPath, L"vs_6_0");
 
+    // コンパイル結果を確認する
     if (vertexShader == nullptr) {
         throw std::runtime_error("PostEffect VertexShader Compile Failed");
     }
@@ -272,6 +274,7 @@ void PostEffect::CreatePipelineStates() {
         // PixelShaderをコンパイルする
         auto pixelShader = dxCommon_->CompileShader(psPaths[i], L"ps_6_0");
 
+        // コンパイル結果を確認する
         if (pixelShader == nullptr) {
             throw std::runtime_error("PostEffect PixelShader Compile Failed");
         }
@@ -316,6 +319,7 @@ void PostEffect::CreateParameterResource(
     // ConstantBufferを生成する
     resource = dxCommon_->CreateBufferResource(size);
 
+    // 生成結果を確認する
     if (resource == nullptr) {
         throw std::runtime_error("PostEffect ConstantBuffer Create Failed");
     }
@@ -326,6 +330,7 @@ void PostEffect::CreateParameterResource(
 
     HRESULT hr = resource->Map(0, &readRange, &mappedData);
 
+    // マッピング結果を確認する
     if (FAILED(hr)) {
         throw std::runtime_error("PostEffect ConstantBuffer Map Failed");
     }
@@ -345,12 +350,21 @@ void PostEffect::CreateParameterResource(
 /// </summary>
 void PostEffect::CreateResources() {
 
+    // -------------------------------------
+    // サイズ確認
+    // -------------------------------------
+
     // 構造体のサイズを確認する
     static_assert(sizeof(VignetteParameter) == 16);
     static_assert(sizeof(BoxFilterParameter) == 16);
     static_assert(sizeof(GaussianFilterParameter) == 16);
     static_assert(sizeof(LuminanceOutlineParameter) == 16);
     static_assert(sizeof(DepthOutlineParameter) == 80);
+    static_assert(sizeof(RadialBlurParameter) == 16);
+
+    // -------------------------------------
+    // Resource生成
+    // -------------------------------------
 
     // Vignette
     CreateParameterResource(vignetteResource_, vignetteData_, L"Vignette ConstantBuffer");
@@ -366,6 +380,9 @@ void PostEffect::CreateResources() {
 
     // DepthBasedOutline
     CreateParameterResource(depthOutlineResource_, depthOutlineData_, L"DepthOutline ConstantBuffer");
+
+    // RadialBlur
+    CreateParameterResource(radialBlurResource_, radialBlurData_, L"RadialBlur ConstantBuffer");
 }
 
 /// <summary>
@@ -382,6 +399,7 @@ void PostEffect::CreateDepthSRV(SrvManager* srvManager) {
     // DepthBufferを取得する
     ID3D12Resource* depthResource = dxCommon_->GetDepthStencilResource();
 
+    // DepthBufferを確認する
     if (depthResource == nullptr) {
         throw std::runtime_error("DepthBuffer Not Found");
     }
@@ -450,8 +468,12 @@ void PostEffect::Update() {
             "BoxFilter",
             "GaussianFilter",
             "LuminanceBasedOutline",
-            "DepthBasedOutline"
+            "DepthBasedOutline",
+            "RadialBlur"
         };
+
+        // エフェクトの数を確認する
+        static_assert(IM_ARRAYSIZE(modeNames) == static_cast<int>(Mode::Count));
 
         // 現在のエフェクトを取得する
         int mode = static_cast<int>(mode_);
@@ -469,8 +491,10 @@ void PostEffect::Update() {
 
             ImGui::Separator();
 
-            // Vignetteの範囲と強さを変更する
+            // Vignetteの範囲を変更する
             ImGui::SliderFloat("Scale", &vignetteData_->scale, 1.0f, 64.0f);
+
+            // Vignetteの強さを変更する
             ImGui::SliderFloat("Power", &vignetteData_->power, 0.1f, 4.0f);
 
             // 初期値に戻す
@@ -490,10 +514,13 @@ void PostEffect::Update() {
             // Kernelの範囲を変更する
             ImGui::SliderInt("K", &boxFilterData_->k, 1, 2);
 
-            // Kernelの情報を表示する
+            // Kernelのサイズを計算する
             int kernelSize = boxFilterData_->k * 2 + 1;
+
+            // サンプリング回数を計算する
             int sampleCount = kernelSize * kernelSize;
 
+            // Kernelの情報を表示する
             ImGui::Text("Kernel Size : %d x %d", kernelSize, kernelSize);
             ImGui::Text("Sample Count : %d", sampleCount);
 
@@ -535,9 +562,10 @@ void PostEffect::Update() {
             // Outlineの強さを変更する
             ImGui::SliderFloat("Strength", &luminanceOutlineData_->strength, 0.0f, 20.0f);
 
-            // エッジ検出表示を切り替える
+            // エッジ検出表示を取得する
             bool showEdge = luminanceOutlineData_->showEdge != 0;
 
+            // エッジ検出表示を切り替える
             if (ImGui::Checkbox("Show Edge", &showEdge)) {
                 luminanceOutlineData_->showEdge = showEdge ? 1 : 0;
             }
@@ -559,9 +587,10 @@ void PostEffect::Update() {
             // Outlineの強さを変更する
             ImGui::SliderFloat("Strength", &depthOutlineData_->strength, 0.0f, 10.0f);
 
-            // エッジ検出表示を切り替える
+            // エッジ検出表示を取得する
             bool showEdge = depthOutlineData_->showEdge != 0;
 
+            // エッジ検出表示を切り替える
             if (ImGui::Checkbox("Show Edge", &showEdge)) {
                 depthOutlineData_->showEdge = showEdge ? 1 : 0;
             }
@@ -569,6 +598,29 @@ void PostEffect::Update() {
             // 初期値に戻す
             if (ImGui::Button("Reset")) {
                 *depthOutlineData_ = DepthOutlineParameter{};
+            }
+        }
+
+        // -------------------------------------
+        // RadialBlur
+        // -------------------------------------
+
+        if (mode_ == Mode::RadialBlur) {
+
+            ImGui::Separator();
+
+            // ぼかしの中心座標を変更する
+            ImGui::SliderFloat2("Center", radialBlurData_->center, 0.0f, 1.0f);
+
+            // ぼかしの幅を変更する
+            ImGui::SliderFloat("Blur Width", &radialBlurData_->blurWidth, 0.0f, 0.1f, "%.3f");
+
+            // サンプリング回数を変更する
+            ImGui::SliderInt("Sample Count", &radialBlurData_->numSamples, 1, 32);
+
+            // 初期値に戻す
+            if (ImGui::Button("Reset")) {
+                *radialBlurData_ = RadialBlurParameter{};
             }
         }
     }
@@ -669,6 +721,10 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, Camera* camera) {
         parameterResource = depthOutlineResource_.Get();
         break;
 
+    case Mode::RadialBlur:
+        parameterResource = radialBlurResource_.Get();
+        break;
+
     default:
         break;
     }
@@ -746,6 +802,7 @@ void PostEffect::Finalize() {
     ReleaseParameterResource(gaussianFilterResource_, gaussianFilterData_);
     ReleaseParameterResource(luminanceOutlineResource_, luminanceOutlineData_);
     ReleaseParameterResource(depthOutlineResource_, depthOutlineData_);
+    ReleaseParameterResource(radialBlurResource_, radialBlurData_);
 
     // -------------------------------------
     // Pipeline
