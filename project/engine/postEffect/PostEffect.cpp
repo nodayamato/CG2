@@ -30,6 +30,9 @@ void PostEffect::Initialize(DirectXCommon* dxCommon) {
     // Vignette用Resourceを生成する
     CreateVignetteResource();
 
+    // BoxFilter用Resourceを生成する
+    CreateBoxFilterResource();
+
     // 通常描画にする
     mode_ = Mode::CopyImage;
 }
@@ -63,7 +66,7 @@ void PostEffect::CreateRootSignature() {
     rootParameters[0].DescriptorTable.NumDescriptorRanges = 1;
     rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRange;
 
-    // Vignette用CBV
+    // エフェクト用CBV
     rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[1].Descriptor.ShaderRegister = 0;
@@ -168,7 +171,8 @@ void PostEffect::CreatePipelineStates() {
         L"resources/shaders/postEffect/CopyImage.PS.hlsl",
         L"resources/shaders/postEffect/Grayscale.PS.hlsl",
         L"resources/shaders/postEffect/Sepia.PS.hlsl",
-        L"resources/shaders/postEffect/Vignette.PS.hlsl"
+        L"resources/shaders/postEffect/Vignette.PS.hlsl",
+        L"resources/shaders/postEffect/BoxFilter.PS.hlsl"
     };
 
     // エフェクト数を確認する
@@ -310,8 +314,48 @@ void PostEffect::CreateVignetteResource() {
     // 初期値を設定する
     *vignetteData_ = VignetteParameter{};
 
-    // PIXで確認できるようにする
+    // Resourceに名前を設定する
     vignetteResource_->SetName(L"Vignette ConstantBuffer");
+}
+
+/// <summary>
+/// BoxFilter用Resourceを生成する
+/// </summary>
+void PostEffect::CreateBoxFilterResource() {
+
+    // 構造体のサイズを確認する
+    static_assert(sizeof(BoxFilterParameter) == 16);
+
+    // 定数バッファを生成する
+    boxFilterResource_ = dxCommon_->CreateBufferResource(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+
+    // 生成結果を確認する
+    if (boxFilterResource_ == nullptr) {
+        throw std::runtime_error("BoxFilter Resource Create Failed");
+    }
+
+    // 書き込み用ポインタ
+    void* mappedData = nullptr;
+
+    // CPUから読み込まないようにする
+    D3D12_RANGE readRange{ 0, 0 };
+
+    // ResourceをMapする
+    HRESULT hr = boxFilterResource_->Map(0, &readRange, &mappedData);
+
+    // Mapの結果を確認する
+    if (FAILED(hr)) {
+        throw std::runtime_error("BoxFilter Map Failed");
+    }
+
+    // 書き込み用データを取得する
+    boxFilterData_ = static_cast<BoxFilterParameter*>(mappedData);
+
+    // 初期値を設定する
+    *boxFilterData_ = BoxFilterParameter{};
+
+    // Resourceに名前を設定する
+    boxFilterResource_->SetName(L"BoxFilter ConstantBuffer");
 }
 
 /// <summary>
@@ -332,7 +376,8 @@ void PostEffect::Update() {
             "CopyImage",
             "Grayscale",
             "Sepia",
-            "Vignette"
+            "Vignette",
+            "BoxFilter"
         };
 
         // 現在のエフェクト番号
@@ -347,7 +392,6 @@ void PostEffect::Update() {
         // Vignette
         // -------------------------------------
 
-        // Vignetteを使用している場合
         if (mode_ == Mode::Vignette) {
 
             ImGui::SeparatorText("Vignette");
@@ -361,6 +405,35 @@ void PostEffect::Update() {
             // 初期値に戻す
             if (ImGui::Button("Reset Vignette")) {
                 *vignetteData_ = VignetteParameter{};
+            }
+        }
+
+        // -------------------------------------
+        // BoxFilter
+        // -------------------------------------
+
+        if (mode_ == Mode::BoxFilter) {
+
+            ImGui::SeparatorText("BoxFilter");
+
+            // カーネルの半径を調整する
+            ImGui::SliderInt("K", &boxFilterData_->k, 1, 2);
+
+            // カーネルのサイズを計算する
+            int kernelSize = boxFilterData_->k * 2 + 1;
+
+            // カーネルの取得数を計算する
+            int sampleCount = kernelSize * kernelSize;
+
+            // カーネルのサイズを表示する
+            ImGui::Text("Kernel : %d x %d", kernelSize, kernelSize);
+
+            // テクセルの取得数を表示する
+            ImGui::Text("Sample Count : %d", sampleCount);
+
+            // 初期値に戻す
+            if (ImGui::Button("Reset BoxFilter")) {
+                *boxFilterData_ = BoxFilterParameter{};
             }
         }
     }
@@ -412,8 +485,18 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
     // RenderTextureを設定する
     commandList->SetGraphicsRootDescriptorTable(0, srvHandle);
 
-    // Vignette用定数バッファを設定する
-    commandList->SetGraphicsRootConstantBufferView(1, vignetteResource_->GetGPUVirtualAddress());
+    // エフェクトごとの定数バッファを設定する
+    if (mode_ == Mode::BoxFilter) {
+
+        // BoxFilter用定数バッファ
+        commandList->SetGraphicsRootConstantBufferView(1, boxFilterResource_->GetGPUVirtualAddress());
+
+    }
+    else {
+
+        // Vignette用定数バッファ
+        commandList->SetGraphicsRootConstantBufferView(1, vignetteResource_->GetGPUVirtualAddress());
+    }
 
     // -------------------------------------
     // Draw
@@ -442,6 +525,21 @@ void PostEffect::Finalize() {
 
     // 定数バッファを解放する
     vignetteResource_.Reset();
+
+    // -------------------------------------
+    // BoxFilter
+    // -------------------------------------
+
+    // Mapを解除する
+    if (boxFilterResource_ && boxFilterData_ != nullptr) {
+        boxFilterResource_->Unmap(0, nullptr);
+    }
+
+    // 書き込み用ポインタを解除する
+    boxFilterData_ = nullptr;
+
+    // 定数バッファを解放する
+    boxFilterResource_.Reset();
 
     // -------------------------------------
     // Pipeline

@@ -4,6 +4,7 @@
 #include <wrl.h>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 class DirectXCommon;
 
@@ -23,6 +24,7 @@ public:
         Grayscale,
         Sepia,
         Vignette,
+        BoxFilter,
         Count
     };
 
@@ -40,6 +42,19 @@ public:
 
         // パディング
         float padding[2]{};
+    };
+
+    // -------------------------------------
+    // BoxFilter
+    // -------------------------------------
+
+    struct BoxFilterParameter {
+
+        // カーネルの半径
+        int32_t k = 1;
+
+        // パディング
+        float padding[3]{};
     };
 
     /// <summary>
@@ -107,6 +122,11 @@ private:
     /// </summary>
     void CreateVignetteResource();
 
+    /// <summary>
+    /// BoxFilter用Resourceを生成する
+    /// </summary>
+    void CreateBoxFilterResource();
+
 private:
 
     // -------------------------------------
@@ -144,4 +164,14 @@ private:
 
     // 書き込み用データ
     VignetteParameter* vignetteData_ = nullptr;
+
+    // -------------------------------------
+    // BoxFilter
+    // -------------------------------------
+
+    // 定数バッファ
+    Microsoft::WRL::ComPtr<ID3D12Resource> boxFilterResource_;
+
+    // 書き込み用データ
+    BoxFilterParameter* boxFilterData_ = nullptr;
 };
