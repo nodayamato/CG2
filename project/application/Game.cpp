@@ -313,6 +313,9 @@ void Game::Impl::Update() {
     // 現在のシーンを更新
     sceneManager.Update();
 
+    // ポストエフェクトを更新する
+    postEffect.Update();
+
     // ImGui終了
     imguiManager.End();
 }

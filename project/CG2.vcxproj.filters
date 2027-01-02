@@ -322,8 +322,10 @@
     <FxCompile Include="resources\shaders\particle\GPUParticle.PS.hlsl" />
     <FxCompile Include="resources\shaders\particle\EmitParticle.CS.hlsl" />
     <FxCompile Include="resources\shaders\particle\UpdateParticle.CS.hlsl" />
-    <FxCompile Include="resources\shaders\postEffect\CopyImage.VS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\Fullscreen.VS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\CopyImage.PS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\Grayscale.PS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\Sepia.PS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">
@@ -343,6 +345,6 @@
     <None Include="resources\shaders\3d\Skybox.hlsli" />
     <None Include="resources\shaders\particle\GPUParticle.hlsli" />
     <None Include="resources\shaders\particle\RandomGenerator.hlsli" />
-    <None Include="resources\shaders\postEffect\CopyImage.hlsli" />
+    <None Include="resources\shaders\postEffect\Fullscreen.hlsli" />
   </ItemGroup>
 </Project>

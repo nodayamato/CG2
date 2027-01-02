@@ -2,20 +2,39 @@
 
 #include <d3d12.h>
 #include <wrl.h>
+#include <array>
+#include <cstddef>
 
 class DirectXCommon;
 
 // =====================================
 // ポストエフェクト
 // =====================================
+
 class PostEffect {
 public:
+
+    // -------------------------------------
+    // エフェクトの種類
+    // -------------------------------------
+
+    enum class Mode {
+        CopyImage,
+        Grayscale,
+        Sepia,
+        Count
+    };
 
     /// <summary>
     /// ポストエフェクトを初期化する
     /// </summary>
     /// <param name="dxCommon">DirectX共通処理</param>
     void Initialize(DirectXCommon* dxCommon);
+
+    /// <summary>
+    /// ポストエフェクトを更新する
+    /// </summary>
+    void Update();
 
     /// <summary>
     /// 画面全体に描画する
@@ -28,6 +47,30 @@ public:
     /// </summary>
     void Finalize();
 
+    // -------------------------------------
+    // Setter
+    // -------------------------------------
+
+    /// <summary>
+    /// エフェクトの種類を設定する
+    /// </summary>
+    /// <param name="mode">エフェクトの種類</param>
+    void SetMode(Mode mode) {
+        mode_ = mode;
+    }
+
+    // -------------------------------------
+    // Getter
+    // -------------------------------------
+
+    /// <summary>
+    /// エフェクトの種類を取得する
+    /// </summary>
+    /// <returns>エフェクトの種類</returns>
+    Mode GetMode() const {
+        return mode_;
+    }
+
 private:
 
     /// <summary>
@@ -38,7 +81,7 @@ private:
     /// <summary>
     /// PipelineStateを生成する
     /// </summary>
-    void CreatePipelineState();
+    void CreatePipelineStates();
 
 private:
 
@@ -52,6 +95,19 @@ private:
     // Pipeline
     // -------------------------------------
 
+    // 共通RootSignature
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState_;
+
+    // エフェクトごとのPipelineState
+    std::array<
+        Microsoft::WRL::ComPtr<ID3D12PipelineState>,
+        static_cast<std::size_t>(Mode::Count)
+    > pipelineStates_{};
+
+    // -------------------------------------
+    // エフェクト
+    // -------------------------------------
+
+    // 現在使用しているエフェクト
+    Mode mode_ = Mode::CopyImage;
 };

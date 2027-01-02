@@ -1,8 +1,8 @@
-#include "CopyImage.hlsli"
+#include "Fullscreen.hlsli"
 
-// =====================================
+// -------------------------------------
 // 定数
-// =====================================
+// -------------------------------------
 
 // 頂点数
 static const uint kNumVertex = 3;
@@ -29,10 +29,11 @@ static const float2 kTexcoords[kNumVertex] =
     { 0.0f, 2.0f }
 };
 
-// =====================================
-// VertexShader
-// =====================================
-
+/// <summary>
+/// 画面全体を覆う三角形を生成する
+/// </summary>
+/// <param name="vertexId">頂点番号</param>
+/// <returns>頂点情報</returns>
 VertexShaderOutput main(uint vertexId : SV_VertexID)
 {
     VertexShaderOutput output;

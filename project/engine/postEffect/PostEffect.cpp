@@ -3,6 +3,10 @@
 
 #include "externals/DirectXTex/d3dx12.h"
 
+#ifdef USE_IMGUI
+#include "externals/imgui/imgui.h"
+#endif
+
 #include <cassert>
 #include <stdexcept>
 
@@ -21,7 +25,10 @@ void PostEffect::Initialize(DirectXCommon* dxCommon) {
     CreateRootSignature();
 
     // PipelineStateを生成する
-    CreatePipelineState();
+    CreatePipelineStates();
+
+    // 通常描画にする
+    mode_ = Mode::CopyImage;
 }
 
 /// <summary>
@@ -35,7 +42,7 @@ void PostEffect::CreateRootSignature() {
 
     D3D12_DESCRIPTOR_RANGE descriptorRange{};
 
-    // テクスチャ用SRV
+    // テクスチャ用SRVを設定する
     descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     descriptorRange.NumDescriptors = 1;
     descriptorRange.BaseShaderRegister = 0;
@@ -59,7 +66,7 @@ void PostEffect::CreateRootSignature() {
 
     D3D12_STATIC_SAMPLER_DESC sampler{};
 
-    // 線形補間を使用する
+    // 線形補間を設定する
     sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
 
     // テクスチャの端で座標を固定する
@@ -67,6 +74,7 @@ void PostEffect::CreateRootSignature() {
     sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 
+    // サンプリング範囲を設定する
     sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
     sampler.MaxAnisotropy = 1;
     sampler.MinLOD = 0.0f;
@@ -124,24 +132,35 @@ void PostEffect::CreateRootSignature() {
 /// <summary>
 /// PipelineStateを生成する
 /// </summary>
-void PostEffect::CreatePipelineState() {
+void PostEffect::CreatePipelineStates() {
 
     // -------------------------------------
-    // Shader
+    // VertexShader
     // -------------------------------------
 
-    // Shaderのファイルパス
-    const wchar_t* vsPath = L"resources/shaders/postEffect/CopyImage.VS.hlsl";
-    const wchar_t* psPath = L"resources/shaders/postEffect/CopyImage.PS.hlsl";
+    // 共通のVertexShaderを設定する
+    const wchar_t* vsPath = L"resources/shaders/postEffect/Fullscreen.VS.hlsl";
 
-    // Shaderをコンパイルする
+    // VertexShaderをコンパイルする
     auto vertexShader = dxCommon_->CompileShader(vsPath, L"vs_6_0");
-    auto pixelShader = dxCommon_->CompileShader(psPath, L"ps_6_0");
 
-    // コンパイル結果を確認する
-    if (vertexShader == nullptr || pixelShader == nullptr) {
-        throw std::runtime_error("PostEffect Shader Compile Failed");
+    if (vertexShader == nullptr) {
+        throw std::runtime_error("PostEffect VertexShader Compile Failed");
     }
+
+    // -------------------------------------
+    // PixelShader
+    // -------------------------------------
+
+    // エフェクトごとのPixelShader
+    const wchar_t* psPaths[] = {
+        L"resources/shaders/postEffect/CopyImage.PS.hlsl",
+        L"resources/shaders/postEffect/Grayscale.PS.hlsl",
+        L"resources/shaders/postEffect/Sepia.PS.hlsl"
+    };
+
+    // エフェクト数を確認する
+    static_assert(_countof(psPaths) == static_cast<std::size_t>(Mode::Count));
 
     // -------------------------------------
     // Blend
@@ -158,7 +177,7 @@ void PostEffect::CreatePipelineState() {
 
     D3D12_RASTERIZER_DESC rasterizer = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
 
-    // カリングをしない
+    // カリングを使用しない
     rasterizer.CullMode = D3D12_CULL_MODE_NONE;
 
     // -------------------------------------
@@ -178,23 +197,17 @@ void PostEffect::CreatePipelineState() {
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pipelineDesc{};
 
-    // RootSignature
+    // RootSignatureを設定する
     pipelineDesc.pRootSignature = rootSignature_.Get();
 
     // 頂点データを使用しない
     pipelineDesc.InputLayout.pInputElementDescs = nullptr;
     pipelineDesc.InputLayout.NumElements = 0;
 
-    // VertexShader
+    // 共通のVertexShaderを設定する
     pipelineDesc.VS = {
         vertexShader->GetBufferPointer(),
         vertexShader->GetBufferSize()
-    };
-
-    // PixelShader
-    pipelineDesc.PS = {
-        pixelShader->GetBufferPointer(),
-        pixelShader->GetBufferSize()
     };
 
     // 描画設定
@@ -202,7 +215,7 @@ void PostEffect::CreatePipelineState() {
     pipelineDesc.RasterizerState = rasterizer;
     pipelineDesc.DepthStencilState = depthStencil;
 
-    // RenderTarget
+    // RenderTargetを設定する
     pipelineDesc.NumRenderTargets = 1;
     pipelineDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
@@ -212,19 +225,73 @@ void PostEffect::CreatePipelineState() {
     // 三角形で描画する
     pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 
-    // サンプリング設定
+    // サンプリングを設定する
     pipelineDesc.SampleDesc.Count = 1;
     pipelineDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
 
-    // PipelineStateを生成する
-    HRESULT hr = dxCommon_->GetDevice()->CreateGraphicsPipelineState(
-        &pipelineDesc,
-        IID_PPV_ARGS(pipelineState_.GetAddressOf())
-    );
+    // -------------------------------------
+    // エフェクトごとのPSO生成
+    // -------------------------------------
 
-    if (FAILED(hr)) {
-        throw std::runtime_error("PostEffect PipelineState Create Failed");
+    for (std::size_t i = 0; i < pipelineStates_.size(); ++i) {
+
+        // PixelShaderをコンパイルする
+        auto pixelShader = dxCommon_->CompileShader(psPaths[i], L"ps_6_0");
+
+        if (pixelShader == nullptr) {
+            throw std::runtime_error("PostEffect PixelShader Compile Failed");
+        }
+
+        // PixelShaderを設定する
+        pipelineDesc.PS = {
+            pixelShader->GetBufferPointer(),
+            pixelShader->GetBufferSize()
+        };
+
+        // PipelineStateを生成する
+        HRESULT hr = dxCommon_->GetDevice()->CreateGraphicsPipelineState(
+            &pipelineDesc,
+            IID_PPV_ARGS(pipelineStates_[i].GetAddressOf())
+        );
+
+        if (FAILED(hr)) {
+            throw std::runtime_error("PostEffect PipelineState Create Failed");
+        }
     }
+}
+
+/// <summary>
+/// ポストエフェクトを更新する
+/// </summary>
+void PostEffect::Update() {
+
+#ifdef USE_IMGUI
+
+    // -------------------------------------
+    // ImGui
+    // -------------------------------------
+
+    ImGui::Begin("PostEffect");
+
+    // エフェクトの名前
+    const char* modeNames[] = {
+        "CopyImage",
+        "Grayscale",
+        "Sepia"
+    };
+
+    // 現在のエフェクト番号
+    int currentMode = static_cast<int>(mode_);
+
+    // エフェクトを切り替える
+    if (ImGui::Combo("Mode", &currentMode, modeNames, IM_ARRAYSIZE(modeNames))) {
+
+        mode_ = static_cast<Mode>(currentMode);
+    }
+
+    ImGui::End();
+
+#endif
 }
 
 /// <summary>
@@ -251,8 +318,13 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
     // RootSignatureを設定する
     commandList->SetGraphicsRootSignature(rootSignature_.Get());
 
-    // PipelineStateを設定する
-    commandList->SetPipelineState(pipelineState_.Get());
+    // エフェクト番号を取得する
+    std::size_t modeIndex = static_cast<std::size_t>(mode_);
+
+    assert(modeIndex < pipelineStates_.size());
+
+    // エフェクトに対応するPSOを設定する
+    commandList->SetPipelineState(pipelineStates_[modeIndex].Get());
 
     // 三角形で描画する
     commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -274,10 +346,15 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
 void PostEffect::Finalize() {
 
     // PipelineStateを解放する
-    pipelineState_.Reset();
+    for (auto& pipelineState : pipelineStates_) {
+        pipelineState.Reset();
+    }
 
     // RootSignatureを解放する
     rootSignature_.Reset();
+
+    // エフェクトを初期化する
+    mode_ = Mode::CopyImage;
 
     // DirectX共通処理を解除する
     dxCommon_ = nullptr;

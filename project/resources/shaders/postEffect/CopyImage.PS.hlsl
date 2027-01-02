@@ -1,8 +1,8 @@
-#include "CopyImage.hlsli"
+#include "Fullscreen.hlsli"
 
-// =====================================
+// -------------------------------------
 // Resource
-// =====================================
+// -------------------------------------
 
 // RenderTexture
 Texture2D<float4> gTexture : register(t0);
@@ -10,10 +10,11 @@ Texture2D<float4> gTexture : register(t0);
 // Sampler
 SamplerState gSampler : register(s0);
 
-// =====================================
-// PixelShader
-// =====================================
-
+/// <summary>
+/// 色をそのまま出力する
+/// </summary>
+/// <param name="input">頂点情報</param>
+/// <returns>出力色</returns>
 float4 main(VertexShaderOutput input) : SV_TARGET0
 {
     // RenderTextureの色を取得する
