@@ -1,5 +1,7 @@
 #include "engine/postEffect/PostEffect.h"
 #include "engine/base/DirectXCommon.h"
+#include "engine/base/SrvManager.h"
+#include "engine/3d/Camera.h"
 
 #include "externals/DirectXTex/d3dx12.h"
 
@@ -14,9 +16,11 @@
 /// ポストエフェクトを初期化する
 /// </summary>
 /// <param name="dxCommon">DirectX共通処理</param>
-void PostEffect::Initialize(DirectXCommon* dxCommon) {
+/// <param name="srvManager">SRV管理クラス</param>
+void PostEffect::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
 
     assert(dxCommon != nullptr);
+    assert(srvManager != nullptr);
 
     // DirectX共通処理を保持する
     dxCommon_ = dxCommon;
@@ -27,14 +31,11 @@ void PostEffect::Initialize(DirectXCommon* dxCommon) {
     // PipelineStateを生成する
     CreatePipelineStates();
 
-    // Vignette用リソースを生成する
-    CreateVignetteResource();
+    // 各エフェクトのリソースを生成する
+    CreateResources();
 
-    // BoxFilter用リソースを生成する
-    CreateBoxFilterResource();
-
-    // GaussianFilter用リソースを生成する
-    CreateGaussianFilterResource();
+    // Depth用SRVを生成する
+    CreateDepthSRV(srvManager);
 
     // 初期エフェクトを設定する
     mode_ = Mode::CopyImage;
@@ -49,54 +50,71 @@ void PostEffect::CreateRootSignature() {
     // DescriptorRange
     // -------------------------------------
 
-    D3D12_DESCRIPTOR_RANGE descriptorRange{};
+    D3D12_DESCRIPTOR_RANGE descriptorRanges[2]{};
 
-    // テクスチャ用SRVを設定する
-    descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    descriptorRange.NumDescriptors = 1;
-    descriptorRange.BaseShaderRegister = 0;
-    descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+    // RenderTexture用SRV
+    descriptorRanges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    descriptorRanges[0].NumDescriptors = 1;
+    descriptorRanges[0].BaseShaderRegister = 0;
+    descriptorRanges[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+    // DepthTexture用SRV
+    descriptorRanges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    descriptorRanges[1].NumDescriptors = 1;
+    descriptorRanges[1].BaseShaderRegister = 1;
+    descriptorRanges[1].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
     // -------------------------------------
     // RootParameter
     // -------------------------------------
 
-    D3D12_ROOT_PARAMETER rootParameters[2]{};
+    D3D12_ROOT_PARAMETER rootParameters[3]{};
 
-    // PixelShader用のSRV
+    // RenderTexture用SRV
     rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[0].DescriptorTable.NumDescriptorRanges = 1;
-    rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRange;
+    rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRanges[0];
 
-    // PixelShader用のConstantBuffer
+    // ConstantBuffer
     rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[1].Descriptor.ShaderRegister = 0;
+
+    // DepthTexture用SRV
+    rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[2].DescriptorTable.NumDescriptorRanges = 1;
+    rootParameters[2].DescriptorTable.pDescriptorRanges = &descriptorRanges[1];
 
     // -------------------------------------
     // Sampler
     // -------------------------------------
 
-    D3D12_STATIC_SAMPLER_DESC sampler{};
+    D3D12_STATIC_SAMPLER_DESC samplers[2]{};
 
     // 線形補間を使用する
-    sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    samplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
 
     // テクスチャの端で座標を固定する
-    sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    samplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 
     // サンプリング設定
-    sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-    sampler.MaxAnisotropy = 1;
-    sampler.MinLOD = 0.0f;
-    sampler.MaxLOD = D3D12_FLOAT32_MAX;
+    samplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+    samplers[0].MaxAnisotropy = 1;
+    samplers[0].MinLOD = 0.0f;
+    samplers[0].MaxLOD = D3D12_FLOAT32_MAX;
 
     // s0を使用する
-    sampler.ShaderRegister = 0;
-    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    samplers[0].ShaderRegister = 0;
+    samplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // PointSamplerを設定する
+    samplers[1] = samplers[0];
+    samplers[1].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    samplers[1].ShaderRegister = 1;
 
     // -------------------------------------
     // RootSignature
@@ -109,8 +127,8 @@ void PostEffect::CreateRootSignature() {
     rootDesc.pParameters = rootParameters;
 
     // Samplerを設定する
-    rootDesc.NumStaticSamplers = 1;
-    rootDesc.pStaticSamplers = &sampler;
+    rootDesc.NumStaticSamplers = _countof(samplers);
+    rootDesc.pStaticSamplers = samplers;
     rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
 
     // Blobを用意する
@@ -156,14 +174,16 @@ void PostEffect::CreatePipelineStates() {
     // 共通VertexShader
     const wchar_t* vsPath = L"resources/shaders/postEffect/Fullscreen.VS.hlsl";
 
-    // PixelShaderのファイルパス
+    // 各PixelShaderのファイルパス
     const wchar_t* psPaths[] = {
         L"resources/shaders/postEffect/CopyImage.PS.hlsl",
         L"resources/shaders/postEffect/Grayscale.PS.hlsl",
         L"resources/shaders/postEffect/Sepia.PS.hlsl",
         L"resources/shaders/postEffect/Vignette.PS.hlsl",
         L"resources/shaders/postEffect/BoxFilter.PS.hlsl",
-        L"resources/shaders/postEffect/GaussianFilter.PS.hlsl"
+        L"resources/shaders/postEffect/GaussianFilter.PS.hlsl",
+        L"resources/shaders/postEffect/LuminanceBasedOutline.PS.hlsl",
+        L"resources/shaders/postEffect/DepthBasedOutline.PS.hlsl"
     };
 
     // Shaderの数を確認する
@@ -276,114 +296,137 @@ void PostEffect::CreatePipelineStates() {
 }
 
 /// <summary>
-/// Vignette用リソースを生成する
+/// ConstantBufferを生成する
 /// </summary>
-void PostEffect::CreateVignetteResource() {
+/// <typeparam name="T">設定データの型</typeparam>
+/// <param name="resource">生成するリソース</param>
+/// <param name="data">書き込み先</param>
+/// <param name="name">リソース名</param>
+template<typename T>
+void PostEffect::CreateParameterResource(
+    Microsoft::WRL::ComPtr<ID3D12Resource>& resource,
+    T*& data,
+    const wchar_t* name
+) {
+
+    // ConstantBufferのサイズを計算する
+    constexpr std::size_t alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
+    constexpr std::size_t size = (sizeof(T) + alignment - 1) / alignment * alignment;
+
+    // ConstantBufferを生成する
+    resource = dxCommon_->CreateBufferResource(size);
+
+    if (resource == nullptr) {
+        throw std::runtime_error("PostEffect ConstantBuffer Create Failed");
+    }
+
+    // 書き込み先を取得する
+    void* mappedData = nullptr;
+    D3D12_RANGE readRange{ 0, 0 };
+
+    HRESULT hr = resource->Map(0, &readRange, &mappedData);
+
+    if (FAILED(hr)) {
+        throw std::runtime_error("PostEffect ConstantBuffer Map Failed");
+    }
+
+    // データを取得する
+    data = static_cast<T*>(mappedData);
+
+    // 初期値を設定する
+    *data = T{};
+
+    // リソース名を設定する
+    resource->SetName(name);
+}
+
+/// <summary>
+/// 各エフェクトのリソースを生成する
+/// </summary>
+void PostEffect::CreateResources() {
 
     // 構造体のサイズを確認する
     static_assert(sizeof(VignetteParameter) == 16);
-
-    // ConstantBufferを生成する
-    vignetteResource_ = dxCommon_->CreateBufferResource(
-        D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
-    );
-
-    if (vignetteResource_ == nullptr) {
-        throw std::runtime_error("Vignette Resource Create Failed");
-    }
-
-    // 書き込み先を取得する
-    void* mappedData = nullptr;
-    D3D12_RANGE readRange{ 0, 0 };
-
-    HRESULT hr = vignetteResource_->Map(0, &readRange, &mappedData);
-
-    if (FAILED(hr)) {
-        throw std::runtime_error("Vignette Resource Map Failed");
-    }
-
-    // データを取得する
-    vignetteData_ = static_cast<VignetteParameter*>(mappedData);
-
-    // 初期値を設定する
-    *vignetteData_ = VignetteParameter{};
-
-    // リソース名を設定する
-    vignetteResource_->SetName(L"Vignette ConstantBuffer");
-}
-
-/// <summary>
-/// BoxFilter用リソースを生成する
-/// </summary>
-void PostEffect::CreateBoxFilterResource() {
-
-    // 構造体のサイズを確認する
     static_assert(sizeof(BoxFilterParameter) == 16);
+    static_assert(sizeof(GaussianFilterParameter) == 16);
+    static_assert(sizeof(LuminanceOutlineParameter) == 16);
+    static_assert(sizeof(DepthOutlineParameter) == 80);
 
-    // ConstantBufferを生成する
-    boxFilterResource_ = dxCommon_->CreateBufferResource(
-        D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
-    );
+    // Vignette
+    CreateParameterResource(vignetteResource_, vignetteData_, L"Vignette ConstantBuffer");
 
-    if (boxFilterResource_ == nullptr) {
-        throw std::runtime_error("BoxFilter Resource Create Failed");
-    }
+    // BoxFilter
+    CreateParameterResource(boxFilterResource_, boxFilterData_, L"BoxFilter ConstantBuffer");
 
-    // 書き込み先を取得する
-    void* mappedData = nullptr;
-    D3D12_RANGE readRange{ 0, 0 };
+    // GaussianFilter
+    CreateParameterResource(gaussianFilterResource_, gaussianFilterData_, L"GaussianFilter ConstantBuffer");
 
-    HRESULT hr = boxFilterResource_->Map(0, &readRange, &mappedData);
+    // LuminanceBasedOutline
+    CreateParameterResource(luminanceOutlineResource_, luminanceOutlineData_, L"LuminanceOutline ConstantBuffer");
 
-    if (FAILED(hr)) {
-        throw std::runtime_error("BoxFilter Resource Map Failed");
-    }
-
-    // データを取得する
-    boxFilterData_ = static_cast<BoxFilterParameter*>(mappedData);
-
-    // 初期値を設定する
-    *boxFilterData_ = BoxFilterParameter{};
-
-    // リソース名を設定する
-    boxFilterResource_->SetName(L"BoxFilter ConstantBuffer");
+    // DepthBasedOutline
+    CreateParameterResource(depthOutlineResource_, depthOutlineData_, L"DepthOutline ConstantBuffer");
 }
 
 /// <summary>
-/// GaussianFilter用リソースを生成する
+/// 深度テクスチャ用SRVを生成する
 /// </summary>
-void PostEffect::CreateGaussianFilterResource() {
+/// <param name="srvManager">SRV管理クラス</param>
+void PostEffect::CreateDepthSRV(SrvManager* srvManager) {
 
-    // 構造体のサイズを確認する
-    static_assert(sizeof(GaussianFilterParameter) == 16);
+    // SRVに空きがあるか確認する
+    if (!srvManager->CanAllocate()) {
+        throw std::runtime_error("Depth SRV Allocate Failed");
+    }
 
-    // ConstantBufferを生成する
-    gaussianFilterResource_ = dxCommon_->CreateBufferResource(
-        D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
+    // DepthBufferを取得する
+    ID3D12Resource* depthResource = dxCommon_->GetDepthStencilResource();
+
+    if (depthResource == nullptr) {
+        throw std::runtime_error("DepthBuffer Not Found");
+    }
+
+    // SRV番号を取得する
+    depthSrvIndex_ = srvManager->Allocate();
+
+    // DepthTexture用SRVを生成する
+    srvManager->CreateSRVForTexture2D(
+        depthSrvIndex_,
+        depthResource,
+        DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
+        1
     );
 
-    if (gaussianFilterResource_ == nullptr) {
-        throw std::runtime_error("GaussianFilter Resource Create Failed");
-    }
+    // GPUハンドルを取得する
+    depthSrvGPUHandle_ = srvManager->GetGPUDescriptorHandle(depthSrvIndex_);
+}
 
-    // 書き込み先を取得する
-    void* mappedData = nullptr;
-    D3D12_RANGE readRange{ 0, 0 };
+/// <summary>
+/// DepthBufferの状態を変更する
+/// </summary>
+/// <param name="before">変更前の状態</param>
+/// <param name="after">変更後の状態</param>
+void PostEffect::TransitionDepthResource(
+    D3D12_RESOURCE_STATES before,
+    D3D12_RESOURCE_STATES after
+) {
 
-    HRESULT hr = gaussianFilterResource_->Map(0, &readRange, &mappedData);
+    // ResourceBarrierを設定する
+    D3D12_RESOURCE_BARRIER barrier{};
 
-    if (FAILED(hr)) {
-        throw std::runtime_error("GaussianFilter Resource Map Failed");
-    }
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 
-    // データを取得する
-    gaussianFilterData_ = static_cast<GaussianFilterParameter*>(mappedData);
+    // DepthBufferを設定する
+    barrier.Transition.pResource = dxCommon_->GetDepthStencilResource();
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
 
-    // 初期値を設定する
-    *gaussianFilterData_ = GaussianFilterParameter{};
+    // 変更前と変更後の状態を設定する
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
 
-    // リソース名を設定する
-    gaussianFilterResource_->SetName(L"GaussianFilter ConstantBuffer");
+    // Resourceの状態を変更する
+    dxCommon_->GetCommandList()->ResourceBarrier(1, &barrier);
 }
 
 /// <summary>
@@ -405,7 +448,9 @@ void PostEffect::Update() {
             "Sepia",
             "Vignette",
             "BoxFilter",
-            "GaussianFilter"
+            "GaussianFilter",
+            "LuminanceBasedOutline",
+            "DepthBasedOutline"
         };
 
         // 現在のエフェクトを取得する
@@ -424,10 +469,8 @@ void PostEffect::Update() {
 
             ImGui::Separator();
 
-            // Vignetteの範囲を変更する
+            // Vignetteの範囲と強さを変更する
             ImGui::SliderFloat("Scale", &vignetteData_->scale, 1.0f, 64.0f);
-
-            // Vignetteの強さを変更する
             ImGui::SliderFloat("Power", &vignetteData_->power, 0.1f, 4.0f);
 
             // 初期値に戻す
@@ -447,13 +490,10 @@ void PostEffect::Update() {
             // Kernelの範囲を変更する
             ImGui::SliderInt("K", &boxFilterData_->k, 1, 2);
 
-            // Kernelのサイズを計算する
+            // Kernelの情報を表示する
             int kernelSize = boxFilterData_->k * 2 + 1;
-
-            // サンプリング回数を計算する
             int sampleCount = kernelSize * kernelSize;
 
-            // Kernelの情報を表示する
             ImGui::Text("Kernel Size : %d x %d", kernelSize, kernelSize);
             ImGui::Text("Sample Count : %d", sampleCount);
 
@@ -483,6 +523,54 @@ void PostEffect::Update() {
                 *gaussianFilterData_ = GaussianFilterParameter{};
             }
         }
+
+        // -------------------------------------
+        // LuminanceBasedOutline
+        // -------------------------------------
+
+        if (mode_ == Mode::LuminanceBasedOutline) {
+
+            ImGui::Separator();
+
+            // Outlineの強さを変更する
+            ImGui::SliderFloat("Strength", &luminanceOutlineData_->strength, 0.0f, 20.0f);
+
+            // エッジ検出表示を切り替える
+            bool showEdge = luminanceOutlineData_->showEdge != 0;
+
+            if (ImGui::Checkbox("Show Edge", &showEdge)) {
+                luminanceOutlineData_->showEdge = showEdge ? 1 : 0;
+            }
+
+            // 初期値に戻す
+            if (ImGui::Button("Reset")) {
+                *luminanceOutlineData_ = LuminanceOutlineParameter{};
+            }
+        }
+
+        // -------------------------------------
+        // DepthBasedOutline
+        // -------------------------------------
+
+        if (mode_ == Mode::DepthBasedOutline) {
+
+            ImGui::Separator();
+
+            // Outlineの強さを変更する
+            ImGui::SliderFloat("Strength", &depthOutlineData_->strength, 0.0f, 10.0f);
+
+            // エッジ検出表示を切り替える
+            bool showEdge = depthOutlineData_->showEdge != 0;
+
+            if (ImGui::Checkbox("Show Edge", &showEdge)) {
+                depthOutlineData_->showEdge = showEdge ? 1 : 0;
+            }
+
+            // 初期値に戻す
+            if (ImGui::Button("Reset")) {
+                *depthOutlineData_ = DepthOutlineParameter{};
+            }
+        }
     }
 
     ImGui::End();
@@ -494,10 +582,42 @@ void PostEffect::Update() {
 /// 画面全体に描画する
 /// </summary>
 /// <param name="srvHandle">RenderTextureのSRV</param>
-void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
+/// <param name="camera">使用中のカメラ</param>
+void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, Camera* camera) {
 
     // コマンドリストを取得する
     auto* commandList = dxCommon_->GetCommandList();
+
+    // -------------------------------------
+    // エフェクト
+    // -------------------------------------
+
+    // 使用するエフェクトを取得する
+    Mode drawMode = mode_;
+
+    // カメラがない場合は通常描画にする
+    if (drawMode == Mode::DepthBasedOutline && camera == nullptr) {
+        drawMode = Mode::CopyImage;
+    }
+
+    // Depthを使用するか確認する
+    bool useDepth = drawMode == Mode::DepthBasedOutline;
+
+    // -------------------------------------
+    // DepthBuffer
+    // -------------------------------------
+
+    if (useDepth) {
+
+        // 射影行列の逆行列を取得する
+        depthOutlineData_->projectionInverse = Inverse(camera->GetProjectionMatrix());
+
+        // DepthBufferを読み込み状態にする
+        TransitionDepthResource(
+            D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+        );
+    }
 
     // -------------------------------------
     // DescriptorHeap
@@ -514,10 +634,8 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
     // RootSignatureを設定する
     commandList->SetGraphicsRootSignature(rootSignature_.Get());
 
-    // エフェクトの番号を取得する
-    std::size_t index = static_cast<std::size_t>(mode_);
-
     // PipelineStateを設定する
+    std::size_t index = static_cast<std::size_t>(drawMode);
     commandList->SetPipelineState(pipelineStates_[index].Get());
 
     // 三角形で描画する
@@ -533,18 +651,40 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
     // 使用するリソースを取得する
     ID3D12Resource* parameterResource = vignetteResource_.Get();
 
-    // BoxFilter用リソース
-    if (mode_ == Mode::BoxFilter) {
-        parameterResource = boxFilterResource_.Get();
-    }
+    switch (drawMode) {
 
-    // GaussianFilter用リソース
-    if (mode_ == Mode::GaussianFilter) {
+    case Mode::BoxFilter:
+        parameterResource = boxFilterResource_.Get();
+        break;
+
+    case Mode::GaussianFilter:
         parameterResource = gaussianFilterResource_.Get();
+        break;
+
+    case Mode::LuminanceBasedOutline:
+        parameterResource = luminanceOutlineResource_.Get();
+        break;
+
+    case Mode::DepthBasedOutline:
+        parameterResource = depthOutlineResource_.Get();
+        break;
+
+    default:
+        break;
     }
 
     // ConstantBufferを設定する
     commandList->SetGraphicsRootConstantBufferView(1, parameterResource->GetGPUVirtualAddress());
+
+    // -------------------------------------
+    // Depth SRV
+    // -------------------------------------
+
+    if (useDepth) {
+
+        // DepthTextureを設定する
+        commandList->SetGraphicsRootDescriptorTable(2, depthSrvGPUHandle_);
+    }
 
     // -------------------------------------
     // Draw
@@ -552,6 +692,43 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
 
     // 三角形1枚で画面全体を描画する
     commandList->DrawInstanced(3, 1, 0, 0);
+
+    // -------------------------------------
+    // DepthBuffer
+    // -------------------------------------
+
+    if (useDepth) {
+
+        // DepthBufferを書き込み状態に戻す
+        TransitionDepthResource(
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_DEPTH_WRITE
+        );
+    }
+}
+
+/// <summary>
+/// ConstantBufferを解放する
+/// </summary>
+/// <typeparam name="T">設定データの型</typeparam>
+/// <param name="resource">解放するリソース</param>
+/// <param name="data">書き込み先</param>
+template<typename T>
+void PostEffect::ReleaseParameterResource(
+    Microsoft::WRL::ComPtr<ID3D12Resource>& resource,
+    T*& data
+) {
+
+    // マッピングを解除する
+    if (resource && data) {
+        resource->Unmap(0, nullptr);
+    }
+
+    // データを解除する
+    data = nullptr;
+
+    // リソースを解放する
+    resource.Reset();
 }
 
 /// <summary>
@@ -560,40 +737,15 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
 void PostEffect::Finalize() {
 
     // -------------------------------------
-    // Vignette
+    // ConstantBuffer
     // -------------------------------------
 
-    // マッピングを解除する
-    if (vignetteResource_ && vignetteData_) {
-        vignetteResource_->Unmap(0, nullptr);
-    }
-
-    vignetteData_ = nullptr;
-    vignetteResource_.Reset();
-
-    // -------------------------------------
-    // BoxFilter
-    // -------------------------------------
-
-    // マッピングを解除する
-    if (boxFilterResource_ && boxFilterData_) {
-        boxFilterResource_->Unmap(0, nullptr);
-    }
-
-    boxFilterData_ = nullptr;
-    boxFilterResource_.Reset();
-
-    // -------------------------------------
-    // GaussianFilter
-    // -------------------------------------
-
-    // マッピングを解除する
-    if (gaussianFilterResource_ && gaussianFilterData_) {
-        gaussianFilterResource_->Unmap(0, nullptr);
-    }
-
-    gaussianFilterData_ = nullptr;
-    gaussianFilterResource_.Reset();
+    // 各エフェクトのリソースを解放する
+    ReleaseParameterResource(vignetteResource_, vignetteData_);
+    ReleaseParameterResource(boxFilterResource_, boxFilterData_);
+    ReleaseParameterResource(gaussianFilterResource_, gaussianFilterData_);
+    ReleaseParameterResource(luminanceOutlineResource_, luminanceOutlineData_);
+    ReleaseParameterResource(depthOutlineResource_, depthOutlineData_);
 
     // -------------------------------------
     // Pipeline
@@ -606,6 +758,14 @@ void PostEffect::Finalize() {
 
     // RootSignatureを解放する
     rootSignature_.Reset();
+
+    // -------------------------------------
+    // Depth SRV
+    // -------------------------------------
+
+    // ハンドルを初期化する
+    depthSrvGPUHandle_ = {};
+    depthSrvIndex_ = 0;
 
     // エフェクトを初期状態に戻す
     mode_ = Mode::CopyImage;

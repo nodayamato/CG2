@@ -692,6 +692,11 @@ void GameScene::Draw() {
 // =====================================
 void GameScene::Finalize() {
 
+    // 使用中のカメラの参照を解除する
+    if (object3dCommon_->GetDefaultCamera() == &camera_) {
+        object3dCommon_->SetDefaultCamera(nullptr);
+    }
+
     // Skyboxを解放する
     skybox_.Finalize();
 

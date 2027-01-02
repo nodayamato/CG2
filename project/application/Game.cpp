@@ -290,8 +290,8 @@ void Game::Impl::Initialize() {
     // RenderTextureを初期化する
     renderTexture.Initialize(&dxCommon, &srvManager);
 
-    // PostEffectを初期化する
-    postEffect.Initialize(&dxCommon);
+    // ポストエフェクトの初期化
+    postEffect.Initialize(&dxCommon, &srvManager);
 }
 
 // =====================================
@@ -350,8 +350,11 @@ void Game::Impl::Draw() {
     // バックバッファへの描画を開始する
     dxCommon.PreDraw(false);
 
-    // RenderTextureを画面全体に描画する
-    postEffect.Draw(renderTexture.GetSRVGPUHandle());
+    // 使用中のカメラを取得する
+    Camera* camera = object3dCommon.GetDefaultCamera();
+
+    // ポストエフェクトを描画する
+    postEffect.Draw(renderTexture.GetSRVGPUHandle(), camera);
 
     // -------------------------------------
     // ImGui

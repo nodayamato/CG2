@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/base/Math.h"
+
 #include <d3d12.h>
 #include <wrl.h>
 #include <array>
@@ -7,6 +9,8 @@
 #include <cstdint>
 
 class DirectXCommon;
+class SrvManager;
+class Camera;
 
 // =====================================
 // ポストエフェクト
@@ -26,6 +30,8 @@ public:
         Vignette,
         BoxFilter,
         GaussianFilter,
+        LuminanceBasedOutline,
+        DepthBasedOutline,
         Count
     };
 
@@ -57,13 +63,35 @@ public:
         float padding[3]{};
     };
 
+    // -------------------------------------
+    // LuminanceBasedOutline
+    // -------------------------------------
+
+    struct LuminanceOutlineParameter {
+        float strength = 6.0f;
+        int32_t showEdge = 0;
+        float padding[2]{};
+    };
+
+    // -------------------------------------
+    // DepthBasedOutline
+    // -------------------------------------
+
+    struct DepthOutlineParameter {
+        Matrix4x4 projectionInverse{};
+        float strength = 1.0f;
+        int32_t showEdge = 0;
+        float padding[2]{};
+    };
+
 public:
 
     /// <summary>
     /// ポストエフェクトを初期化する
     /// </summary>
     /// <param name="dxCommon">DirectX共通処理</param>
-    void Initialize(DirectXCommon* dxCommon);
+    /// <param name="srvManager">SRV管理クラス</param>
+    void Initialize(DirectXCommon* dxCommon, SrvManager* srvManager);
 
     /// <summary>
     /// ポストエフェクトを更新する
@@ -74,7 +102,8 @@ public:
     /// 画面全体に描画する
     /// </summary>
     /// <param name="srvHandle">RenderTextureのSRV</param>
-    void Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle);
+    /// <param name="camera">使用中のカメラ</param>
+    void Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, Camera* camera = nullptr);
 
     /// <summary>
     /// ポストエフェクトを解放する
@@ -112,19 +141,41 @@ private:
     void CreatePipelineStates();
 
     /// <summary>
-    /// Vignette用リソースを生成する
+    /// 各エフェクトのリソースを生成する
     /// </summary>
-    void CreateVignetteResource();
+    void CreateResources();
 
     /// <summary>
-    /// BoxFilter用リソースを生成する
+    /// ConstantBufferを生成する
     /// </summary>
-    void CreateBoxFilterResource();
+    /// <typeparam name="T">設定データの型</typeparam>
+    /// <param name="resource">生成するリソース</param>
+    /// <param name="data">書き込み先</param>
+    /// <param name="name">リソース名</param>
+    template<typename T>
+    void CreateParameterResource(Microsoft::WRL::ComPtr<ID3D12Resource>& resource, T*& data, const wchar_t* name);
 
     /// <summary>
-    /// GaussianFilter用リソースを生成する
+    /// ConstantBufferを解放する
     /// </summary>
-    void CreateGaussianFilterResource();
+    /// <typeparam name="T">設定データの型</typeparam>
+    /// <param name="resource">解放するリソース</param>
+    /// <param name="data">書き込み先</param>
+    template<typename T>
+    void ReleaseParameterResource(Microsoft::WRL::ComPtr<ID3D12Resource>& resource, T*& data);
+
+    /// <summary>
+    /// 深度テクスチャ用SRVを生成する
+    /// </summary>
+    /// <param name="srvManager">SRV管理クラス</param>
+    void CreateDepthSRV(SrvManager* srvManager);
+
+    /// <summary>
+    /// DepthBufferの状態を変更する
+    /// </summary>
+    /// <param name="before">変更前の状態</param>
+    /// <param name="after">変更後の状態</param>
+    void TransitionDepthResource(D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
 
 private:
 
@@ -171,4 +222,25 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12Resource> gaussianFilterResource_;
     GaussianFilterParameter* gaussianFilterData_ = nullptr;
+
+    // -------------------------------------
+    // LuminanceBasedOutline
+    // -------------------------------------
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> luminanceOutlineResource_;
+    LuminanceOutlineParameter* luminanceOutlineData_ = nullptr;
+
+    // -------------------------------------
+    // DepthBasedOutline
+    // -------------------------------------
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> depthOutlineResource_;
+    DepthOutlineParameter* depthOutlineData_ = nullptr;
+
+    // -------------------------------------
+    // Depth SRV
+    // -------------------------------------
+
+    uint32_t depthSrvIndex_ = 0;
+    D3D12_GPU_DESCRIPTOR_HANDLE depthSrvGPUHandle_{};
 };

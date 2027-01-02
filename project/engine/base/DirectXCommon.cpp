@@ -288,30 +288,59 @@ void DirectXCommon::InitializeRenderTargetView() {
     }
 }
 
-// =====================================
-// 深度バッファ生成
-// =====================================
+/// <summary>
+/// 深度バッファを生成する
+/// </summary>
 void DirectXCommon::CreateDepthBuffer() {
+
+    // -------------------------------------
+    // Resource
+    // -------------------------------------
 
     D3D12_RESOURCE_DESC desc{};
 
+    // 深度テクスチャの設定
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = WinApp::kClientWidth;
     desc.Height = WinApp::kClientHeight;
     desc.DepthOrArraySize = 1;
     desc.MipLevels = 1;
-    desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+
+    // DSVとSRVの両方で使用できる形式にする
+    desc.Format = DXGI_FORMAT_R24G8_TYPELESS;
+
+    // サンプリング設定
     desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    // 深度バッファとして使用する
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
+    // -------------------------------------
+    // Heap
+    // -------------------------------------
+
     D3D12_HEAP_PROPERTIES heapProperties{};
+
+    // GPU上にResourceを生成する
     heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
 
+    // -------------------------------------
+    // ClearValue
+    // -------------------------------------
+
     D3D12_CLEAR_VALUE clearValue{};
+
+    // 深度バッファのクリア値
     clearValue.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
     clearValue.DepthStencil.Depth = 1.0f;
     clearValue.DepthStencil.Stencil = 0;
 
+    // -------------------------------------
+    // Resource生成
+    // -------------------------------------
+
+    // 深度バッファを生成する
     HRESULT hr = device_->CreateCommittedResource(
         &heapProperties,
         D3D12_HEAP_FLAG_NONE,
@@ -321,18 +350,22 @@ void DirectXCommon::CreateDepthBuffer() {
         IID_PPV_ARGS(depthStencilResource_.GetAddressOf())
     );
 
+    // 生成結果を確認する
     assert(SUCCEEDED(hr));
 }
 
-// =====================================
-// DSV生成
-// =====================================
+/// <summary>
+/// DSVを生成する
+/// </summary>
 void DirectXCommon::InitializeDepthStencilView() {
 
+    // DSVを設定する
     D3D12_DEPTH_STENCIL_VIEW_DESC desc{};
+
     desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
     desc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
 
+    // DSVを生成する
     device_->CreateDepthStencilView(
         depthStencilResource_.Get(),
         &desc,
