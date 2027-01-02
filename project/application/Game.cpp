@@ -291,7 +291,7 @@ void Game::Impl::Initialize() {
     renderTexture.Initialize(&dxCommon, &srvManager);
 
     // ポストエフェクトの初期化
-    postEffect.Initialize(&dxCommon, &srvManager);
+    postEffect.Initialize(&dxCommon, &srvManager, &textureManager);
 }
 
 // =====================================
