@@ -328,6 +328,7 @@
     <FxCompile Include="resources\shaders\postEffect\Sepia.PS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\Vignette.PS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\BoxFilter.PS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\GaussianFilter.PS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">

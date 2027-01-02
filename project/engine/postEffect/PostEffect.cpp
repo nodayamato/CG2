@@ -27,13 +27,16 @@ void PostEffect::Initialize(DirectXCommon* dxCommon) {
     // PipelineStateを生成する
     CreatePipelineStates();
 
-    // Vignette用Resourceを生成する
+    // Vignette用リソースを生成する
     CreateVignetteResource();
 
-    // BoxFilter用Resourceを生成する
+    // BoxFilter用リソースを生成する
     CreateBoxFilterResource();
 
-    // 通常描画にする
+    // GaussianFilter用リソースを生成する
+    CreateGaussianFilterResource();
+
+    // 初期エフェクトを設定する
     mode_ = Mode::CopyImage;
 }
 
@@ -60,13 +63,13 @@ void PostEffect::CreateRootSignature() {
 
     D3D12_ROOT_PARAMETER rootParameters[2]{};
 
-    // RenderTexture用SRV
+    // PixelShader用のSRV
     rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[0].DescriptorTable.NumDescriptorRanges = 1;
     rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRange;
 
-    // エフェクト用CBV
+    // PixelShader用のConstantBuffer
     rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[1].Descriptor.ShaderRegister = 0;
@@ -77,7 +80,7 @@ void PostEffect::CreateRootSignature() {
 
     D3D12_STATIC_SAMPLER_DESC sampler{};
 
-    // 線形補間を設定する
+    // 線形補間を使用する
     sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
 
     // テクスチャの端で座標を固定する
@@ -85,7 +88,7 @@ void PostEffect::CreateRootSignature() {
     sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 
-    // サンプリング範囲を設定する
+    // サンプリング設定
     sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
     sampler.MaxAnisotropy = 1;
     sampler.MinLOD = 0.0f;
@@ -108,7 +111,6 @@ void PostEffect::CreateRootSignature() {
     // Samplerを設定する
     rootDesc.NumStaticSamplers = 1;
     rootDesc.pStaticSamplers = &sampler;
-
     rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
 
     // Blobを用意する
@@ -123,7 +125,7 @@ void PostEffect::CreateRootSignature() {
         errorBlob.GetAddressOf()
     );
 
-    // 生成結果を確認する
+    // シリアライズ結果を確認する
     if (FAILED(hr)) {
         throw std::runtime_error("PostEffect RootSignature Serialize Failed");
     }
@@ -148,35 +150,31 @@ void PostEffect::CreateRootSignature() {
 void PostEffect::CreatePipelineStates() {
 
     // -------------------------------------
-    // VertexShader
+    // Shader
     // -------------------------------------
 
-    // 共通のVertexShaderを設定する
+    // 共通VertexShader
     const wchar_t* vsPath = L"resources/shaders/postEffect/Fullscreen.VS.hlsl";
 
-    // VertexShaderをコンパイルする
-    auto vertexShader = dxCommon_->CompileShader(vsPath, L"vs_6_0");
-
-    // コンパイル結果を確認する
-    if (vertexShader == nullptr) {
-        throw std::runtime_error("PostEffect VertexShader Compile Failed");
-    }
-
-    // -------------------------------------
-    // PixelShader
-    // -------------------------------------
-
-    // エフェクトごとのPixelShader
+    // PixelShaderのファイルパス
     const wchar_t* psPaths[] = {
         L"resources/shaders/postEffect/CopyImage.PS.hlsl",
         L"resources/shaders/postEffect/Grayscale.PS.hlsl",
         L"resources/shaders/postEffect/Sepia.PS.hlsl",
         L"resources/shaders/postEffect/Vignette.PS.hlsl",
-        L"resources/shaders/postEffect/BoxFilter.PS.hlsl"
+        L"resources/shaders/postEffect/BoxFilter.PS.hlsl",
+        L"resources/shaders/postEffect/GaussianFilter.PS.hlsl"
     };
 
-    // エフェクト数を確認する
+    // Shaderの数を確認する
     static_assert(_countof(psPaths) == static_cast<std::size_t>(Mode::Count));
+
+    // VertexShaderをコンパイルする
+    auto vertexShader = dxCommon_->CompileShader(vsPath, L"vs_6_0");
+
+    if (vertexShader == nullptr) {
+        throw std::runtime_error("PostEffect VertexShader Compile Failed");
+    }
 
     // -------------------------------------
     // Blend
@@ -220,7 +218,7 @@ void PostEffect::CreatePipelineStates() {
     pipelineDesc.InputLayout.pInputElementDescs = nullptr;
     pipelineDesc.InputLayout.NumElements = 0;
 
-    // 共通のVertexShaderを設定する
+    // VertexShaderを設定する
     pipelineDesc.VS = {
         vertexShader->GetBufferPointer(),
         vertexShader->GetBufferSize()
@@ -241,12 +239,12 @@ void PostEffect::CreatePipelineStates() {
     // 三角形で描画する
     pipelineDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 
-    // サンプリングを設定する
+    // サンプリング設定
     pipelineDesc.SampleDesc.Count = 1;
     pipelineDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
 
     // -------------------------------------
-    // エフェクトごとのPSO生成
+    // 各エフェクトの生成
     // -------------------------------------
 
     for (std::size_t i = 0; i < pipelineStates_.size(); ++i) {
@@ -254,7 +252,6 @@ void PostEffect::CreatePipelineStates() {
         // PixelShaderをコンパイルする
         auto pixelShader = dxCommon_->CompileShader(psPaths[i], L"ps_6_0");
 
-        // コンパイル結果を確認する
         if (pixelShader == nullptr) {
             throw std::runtime_error("PostEffect PixelShader Compile Failed");
         }
@@ -279,83 +276,114 @@ void PostEffect::CreatePipelineStates() {
 }
 
 /// <summary>
-/// Vignette用Resourceを生成する
+/// Vignette用リソースを生成する
 /// </summary>
 void PostEffect::CreateVignetteResource() {
 
     // 構造体のサイズを確認する
     static_assert(sizeof(VignetteParameter) == 16);
 
-    // 定数バッファを生成する
-    vignetteResource_ = dxCommon_->CreateBufferResource(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+    // ConstantBufferを生成する
+    vignetteResource_ = dxCommon_->CreateBufferResource(
+        D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
+    );
 
-    // 生成結果を確認する
     if (vignetteResource_ == nullptr) {
         throw std::runtime_error("Vignette Resource Create Failed");
     }
 
-    // 書き込み用ポインタ
+    // 書き込み先を取得する
     void* mappedData = nullptr;
-
-    // CPUから読み込まないようにする
     D3D12_RANGE readRange{ 0, 0 };
 
-    // ResourceをMapする
     HRESULT hr = vignetteResource_->Map(0, &readRange, &mappedData);
 
-    // Mapの結果を確認する
     if (FAILED(hr)) {
-        throw std::runtime_error("Vignette Map Failed");
+        throw std::runtime_error("Vignette Resource Map Failed");
     }
 
-    // 書き込み用データを取得する
+    // データを取得する
     vignetteData_ = static_cast<VignetteParameter*>(mappedData);
 
     // 初期値を設定する
     *vignetteData_ = VignetteParameter{};
 
-    // Resourceに名前を設定する
+    // リソース名を設定する
     vignetteResource_->SetName(L"Vignette ConstantBuffer");
 }
 
 /// <summary>
-/// BoxFilter用Resourceを生成する
+/// BoxFilter用リソースを生成する
 /// </summary>
 void PostEffect::CreateBoxFilterResource() {
 
     // 構造体のサイズを確認する
     static_assert(sizeof(BoxFilterParameter) == 16);
 
-    // 定数バッファを生成する
-    boxFilterResource_ = dxCommon_->CreateBufferResource(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+    // ConstantBufferを生成する
+    boxFilterResource_ = dxCommon_->CreateBufferResource(
+        D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
+    );
 
-    // 生成結果を確認する
     if (boxFilterResource_ == nullptr) {
         throw std::runtime_error("BoxFilter Resource Create Failed");
     }
 
-    // 書き込み用ポインタ
+    // 書き込み先を取得する
     void* mappedData = nullptr;
-
-    // CPUから読み込まないようにする
     D3D12_RANGE readRange{ 0, 0 };
 
-    // ResourceをMapする
     HRESULT hr = boxFilterResource_->Map(0, &readRange, &mappedData);
 
-    // Mapの結果を確認する
     if (FAILED(hr)) {
-        throw std::runtime_error("BoxFilter Map Failed");
+        throw std::runtime_error("BoxFilter Resource Map Failed");
     }
 
-    // 書き込み用データを取得する
+    // データを取得する
     boxFilterData_ = static_cast<BoxFilterParameter*>(mappedData);
 
     // 初期値を設定する
     *boxFilterData_ = BoxFilterParameter{};
 
-    // Resourceに名前を設定する
+    // リソース名を設定する
     boxFilterResource_->SetName(L"BoxFilter ConstantBuffer");
+}
+
+/// <summary>
+/// GaussianFilter用リソースを生成する
+/// </summary>
+void PostEffect::CreateGaussianFilterResource() {
+
+    // 構造体のサイズを確認する
+    static_assert(sizeof(GaussianFilterParameter) == 16);
+
+    // ConstantBufferを生成する
+    gaussianFilterResource_ = dxCommon_->CreateBufferResource(
+        D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
+    );
+
+    if (gaussianFilterResource_ == nullptr) {
+        throw std::runtime_error("GaussianFilter Resource Create Failed");
+    }
+
+    // 書き込み先を取得する
+    void* mappedData = nullptr;
+    D3D12_RANGE readRange{ 0, 0 };
+
+    HRESULT hr = gaussianFilterResource_->Map(0, &readRange, &mappedData);
+
+    if (FAILED(hr)) {
+        throw std::runtime_error("GaussianFilter Resource Map Failed");
+    }
+
+    // データを取得する
+    gaussianFilterData_ = static_cast<GaussianFilterParameter*>(mappedData);
+
+    // 初期値を設定する
+    *gaussianFilterData_ = GaussianFilterParameter{};
+
+    // リソース名を設定する
+    gaussianFilterResource_->SetName(L"GaussianFilter ConstantBuffer");
 }
 
 /// <summary>
@@ -365,27 +393,27 @@ void PostEffect::Update() {
 
 #ifdef USE_IMGUI
 
-    // -------------------------------------
-    // ImGui
-    // -------------------------------------
-
     if (ImGui::Begin("PostEffect")) {
 
-        // エフェクトの名前
+        // -------------------------------------
+        // エフェクトの切り替え
+        // -------------------------------------
+
         const char* modeNames[] = {
             "CopyImage",
             "Grayscale",
             "Sepia",
             "Vignette",
-            "BoxFilter"
+            "BoxFilter",
+            "GaussianFilter"
         };
 
-        // 現在のエフェクト番号
-        int currentMode = static_cast<int>(mode_);
+        // 現在のエフェクトを取得する
+        int mode = static_cast<int>(mode_);
 
         // エフェクトを切り替える
-        if (ImGui::Combo("Mode", &currentMode, modeNames, IM_ARRAYSIZE(modeNames))) {
-            mode_ = static_cast<Mode>(currentMode);
+        if (ImGui::Combo("Mode", &mode, modeNames, IM_ARRAYSIZE(modeNames))) {
+            SetMode(static_cast<Mode>(mode));
         }
 
         // -------------------------------------
@@ -394,16 +422,16 @@ void PostEffect::Update() {
 
         if (mode_ == Mode::Vignette) {
 
-            ImGui::SeparatorText("Vignette");
+            ImGui::Separator();
 
-            // 明るさの範囲を調整する
+            // Vignetteの範囲を変更する
             ImGui::SliderFloat("Scale", &vignetteData_->scale, 1.0f, 64.0f);
 
-            // 暗くなる強さを調整する
+            // Vignetteの強さを変更する
             ImGui::SliderFloat("Power", &vignetteData_->power, 0.1f, 4.0f);
 
             // 初期値に戻す
-            if (ImGui::Button("Reset Vignette")) {
+            if (ImGui::Button("Reset")) {
                 *vignetteData_ = VignetteParameter{};
             }
         }
@@ -414,26 +442,45 @@ void PostEffect::Update() {
 
         if (mode_ == Mode::BoxFilter) {
 
-            ImGui::SeparatorText("BoxFilter");
+            ImGui::Separator();
 
-            // カーネルの半径を調整する
+            // Kernelの範囲を変更する
             ImGui::SliderInt("K", &boxFilterData_->k, 1, 2);
 
-            // カーネルのサイズを計算する
+            // Kernelのサイズを計算する
             int kernelSize = boxFilterData_->k * 2 + 1;
 
-            // カーネルの取得数を計算する
+            // サンプリング回数を計算する
             int sampleCount = kernelSize * kernelSize;
 
-            // カーネルのサイズを表示する
-            ImGui::Text("Kernel : %d x %d", kernelSize, kernelSize);
-
-            // テクセルの取得数を表示する
+            // Kernelの情報を表示する
+            ImGui::Text("Kernel Size : %d x %d", kernelSize, kernelSize);
             ImGui::Text("Sample Count : %d", sampleCount);
 
             // 初期値に戻す
-            if (ImGui::Button("Reset BoxFilter")) {
+            if (ImGui::Button("Reset")) {
                 *boxFilterData_ = BoxFilterParameter{};
+            }
+        }
+
+        // -------------------------------------
+        // GaussianFilter
+        // -------------------------------------
+
+        if (mode_ == Mode::GaussianFilter) {
+
+            ImGui::Separator();
+
+            // 標準偏差を変更する
+            ImGui::SliderFloat("Sigma", &gaussianFilterData_->sigma, 0.1f, 5.0f);
+
+            // Kernelの情報を表示する
+            ImGui::Text("Kernel Size : 3 x 3");
+            ImGui::Text("Sample Count : 9");
+
+            // 初期値に戻す
+            if (ImGui::Button("Reset")) {
+                *gaussianFilterData_ = GaussianFilterParameter{};
             }
         }
     }
@@ -467,36 +514,37 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
     // RootSignatureを設定する
     commandList->SetGraphicsRootSignature(rootSignature_.Get());
 
-    // エフェクト番号を取得する
-    std::size_t modeIndex = static_cast<std::size_t>(mode_);
+    // エフェクトの番号を取得する
+    std::size_t index = static_cast<std::size_t>(mode_);
 
-    assert(modeIndex < pipelineStates_.size());
-
-    // エフェクトに対応するPSOを設定する
-    commandList->SetPipelineState(pipelineStates_[modeIndex].Get());
+    // PipelineStateを設定する
+    commandList->SetPipelineState(pipelineStates_[index].Get());
 
     // 三角形で描画する
     commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    // -------------------------------------
-    // Resource
-    // -------------------------------------
-
     // RenderTextureを設定する
     commandList->SetGraphicsRootDescriptorTable(0, srvHandle);
 
-    // エフェクトごとの定数バッファを設定する
+    // -------------------------------------
+    // ConstantBuffer
+    // -------------------------------------
+
+    // 使用するリソースを取得する
+    ID3D12Resource* parameterResource = vignetteResource_.Get();
+
+    // BoxFilter用リソース
     if (mode_ == Mode::BoxFilter) {
-
-        // BoxFilter用定数バッファ
-        commandList->SetGraphicsRootConstantBufferView(1, boxFilterResource_->GetGPUVirtualAddress());
-
+        parameterResource = boxFilterResource_.Get();
     }
-    else {
 
-        // Vignette用定数バッファ
-        commandList->SetGraphicsRootConstantBufferView(1, vignetteResource_->GetGPUVirtualAddress());
+    // GaussianFilter用リソース
+    if (mode_ == Mode::GaussianFilter) {
+        parameterResource = gaussianFilterResource_.Get();
     }
+
+    // ConstantBufferを設定する
+    commandList->SetGraphicsRootConstantBufferView(1, parameterResource->GetGPUVirtualAddress());
 
     // -------------------------------------
     // Draw
@@ -515,31 +563,37 @@ void PostEffect::Finalize() {
     // Vignette
     // -------------------------------------
 
-    // Mapを解除する
-    if (vignetteResource_ && vignetteData_ != nullptr) {
+    // マッピングを解除する
+    if (vignetteResource_ && vignetteData_) {
         vignetteResource_->Unmap(0, nullptr);
     }
 
-    // 書き込み用ポインタを解除する
     vignetteData_ = nullptr;
-
-    // 定数バッファを解放する
     vignetteResource_.Reset();
 
     // -------------------------------------
     // BoxFilter
     // -------------------------------------
 
-    // Mapを解除する
-    if (boxFilterResource_ && boxFilterData_ != nullptr) {
+    // マッピングを解除する
+    if (boxFilterResource_ && boxFilterData_) {
         boxFilterResource_->Unmap(0, nullptr);
     }
 
-    // 書き込み用ポインタを解除する
     boxFilterData_ = nullptr;
-
-    // 定数バッファを解放する
     boxFilterResource_.Reset();
+
+    // -------------------------------------
+    // GaussianFilter
+    // -------------------------------------
+
+    // マッピングを解除する
+    if (gaussianFilterResource_ && gaussianFilterData_) {
+        gaussianFilterResource_->Unmap(0, nullptr);
+    }
+
+    gaussianFilterData_ = nullptr;
+    gaussianFilterResource_.Reset();
 
     // -------------------------------------
     // Pipeline
@@ -553,7 +607,7 @@ void PostEffect::Finalize() {
     // RootSignatureを解放する
     rootSignature_.Reset();
 
-    // エフェクトを初期化する
+    // エフェクトを初期状態に戻す
     mode_ = Mode::CopyImage;
 
     // DirectX共通処理を解除する

@@ -25,6 +25,7 @@ public:
         Sepia,
         Vignette,
         BoxFilter,
+        GaussianFilter,
         Count
     };
 
@@ -33,14 +34,8 @@ public:
     // -------------------------------------
 
     struct VignetteParameter {
-
-        // 明るさの範囲
         float scale = 16.0f;
-
-        // 暗くなる強さ
         float power = 0.8f;
-
-        // パディング
         float padding[2]{};
     };
 
@@ -49,13 +44,20 @@ public:
     // -------------------------------------
 
     struct BoxFilterParameter {
-
-        // カーネルの半径
         int32_t k = 1;
-
-        // パディング
         float padding[3]{};
     };
+
+    // -------------------------------------
+    // GaussianFilter
+    // -------------------------------------
+
+    struct GaussianFilterParameter {
+        float sigma = 2.0f;
+        float padding[3]{};
+    };
+
+public:
 
     /// <summary>
     /// ポストエフェクトを初期化する
@@ -79,31 +81,23 @@ public:
     /// </summary>
     void Finalize();
 
-    // -------------------------------------
-    // Setter
-    // -------------------------------------
-
     /// <summary>
     /// エフェクトの種類を設定する
     /// </summary>
     /// <param name="mode">エフェクトの種類</param>
     void SetMode(Mode mode) {
+
+        // 有効な種類だけ設定する
         if (mode >= Mode::CopyImage && mode < Mode::Count) {
             mode_ = mode;
         }
     }
 
-    // -------------------------------------
-    // Getter
-    // -------------------------------------
-
     /// <summary>
     /// エフェクトの種類を取得する
     /// </summary>
     /// <returns>エフェクトの種類</returns>
-    Mode GetMode() const {
-        return mode_;
-    }
+    Mode GetMode() const { return mode_; }
 
 private:
 
@@ -118,14 +112,19 @@ private:
     void CreatePipelineStates();
 
     /// <summary>
-    /// Vignette用Resourceを生成する
+    /// Vignette用リソースを生成する
     /// </summary>
     void CreateVignetteResource();
 
     /// <summary>
-    /// BoxFilter用Resourceを生成する
+    /// BoxFilter用リソースを生成する
     /// </summary>
     void CreateBoxFilterResource();
+
+    /// <summary>
+    /// GaussianFilter用リソースを生成する
+    /// </summary>
+    void CreateGaussianFilterResource();
 
 private:
 
@@ -139,39 +138,37 @@ private:
     // Pipeline
     // -------------------------------------
 
-    // 共通RootSignature
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
 
-    // エフェクトごとのPipelineState
     std::array<
         Microsoft::WRL::ComPtr<ID3D12PipelineState>,
         static_cast<std::size_t>(Mode::Count)
     > pipelineStates_{};
 
     // -------------------------------------
-    // エフェクト
+    // エフェクトの種類
     // -------------------------------------
 
-    // 現在使用しているエフェクト
     Mode mode_ = Mode::CopyImage;
 
     // -------------------------------------
     // Vignette
     // -------------------------------------
 
-    // 定数バッファ
     Microsoft::WRL::ComPtr<ID3D12Resource> vignetteResource_;
-
-    // 書き込み用データ
     VignetteParameter* vignetteData_ = nullptr;
 
     // -------------------------------------
     // BoxFilter
     // -------------------------------------
 
-    // 定数バッファ
     Microsoft::WRL::ComPtr<ID3D12Resource> boxFilterResource_;
-
-    // 書き込み用データ
     BoxFilterParameter* boxFilterData_ = nullptr;
+
+    // -------------------------------------
+    // GaussianFilter
+    // -------------------------------------
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> gaussianFilterResource_;
+    GaussianFilterParameter* gaussianFilterData_ = nullptr;
 };
