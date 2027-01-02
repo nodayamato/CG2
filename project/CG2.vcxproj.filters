@@ -326,6 +326,7 @@
     <FxCompile Include="resources\shaders\postEffect\CopyImage.PS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\Grayscale.PS.hlsl" />
     <FxCompile Include="resources\shaders\postEffect\Sepia.PS.hlsl" />
+    <FxCompile Include="resources\shaders\postEffect\Vignette.PS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt">

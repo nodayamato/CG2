@@ -27,6 +27,9 @@ void PostEffect::Initialize(DirectXCommon* dxCommon) {
     // PipelineStateを生成する
     CreatePipelineStates();
 
+    // Vignette用Resourceを生成する
+    CreateVignetteResource();
+
     // 通常描画にする
     mode_ = Mode::CopyImage;
 }
@@ -52,13 +55,18 @@ void PostEffect::CreateRootSignature() {
     // RootParameter
     // -------------------------------------
 
-    D3D12_ROOT_PARAMETER rootParameters[1]{};
+    D3D12_ROOT_PARAMETER rootParameters[2]{};
 
-    // PixelShaderでSRVを使用する
+    // RenderTexture用SRV
     rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[0].DescriptorTable.NumDescriptorRanges = 1;
     rootParameters[0].DescriptorTable.pDescriptorRanges = &descriptorRange;
+
+    // Vignette用CBV
+    rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    rootParameters[1].Descriptor.ShaderRegister = 0;
 
     // -------------------------------------
     // Sampler
@@ -112,6 +120,7 @@ void PostEffect::CreateRootSignature() {
         errorBlob.GetAddressOf()
     );
 
+    // 生成結果を確認する
     if (FAILED(hr)) {
         throw std::runtime_error("PostEffect RootSignature Serialize Failed");
     }
@@ -124,6 +133,7 @@ void PostEffect::CreateRootSignature() {
         IID_PPV_ARGS(rootSignature_.GetAddressOf())
     );
 
+    // 生成結果を確認する
     if (FAILED(hr)) {
         throw std::runtime_error("PostEffect RootSignature Create Failed");
     }
@@ -144,6 +154,7 @@ void PostEffect::CreatePipelineStates() {
     // VertexShaderをコンパイルする
     auto vertexShader = dxCommon_->CompileShader(vsPath, L"vs_6_0");
 
+    // コンパイル結果を確認する
     if (vertexShader == nullptr) {
         throw std::runtime_error("PostEffect VertexShader Compile Failed");
     }
@@ -156,7 +167,8 @@ void PostEffect::CreatePipelineStates() {
     const wchar_t* psPaths[] = {
         L"resources/shaders/postEffect/CopyImage.PS.hlsl",
         L"resources/shaders/postEffect/Grayscale.PS.hlsl",
-        L"resources/shaders/postEffect/Sepia.PS.hlsl"
+        L"resources/shaders/postEffect/Sepia.PS.hlsl",
+        L"resources/shaders/postEffect/Vignette.PS.hlsl"
     };
 
     // エフェクト数を確認する
@@ -238,6 +250,7 @@ void PostEffect::CreatePipelineStates() {
         // PixelShaderをコンパイルする
         auto pixelShader = dxCommon_->CompileShader(psPaths[i], L"ps_6_0");
 
+        // コンパイル結果を確認する
         if (pixelShader == nullptr) {
             throw std::runtime_error("PostEffect PixelShader Compile Failed");
         }
@@ -254,10 +267,51 @@ void PostEffect::CreatePipelineStates() {
             IID_PPV_ARGS(pipelineStates_[i].GetAddressOf())
         );
 
+        // 生成結果を確認する
         if (FAILED(hr)) {
             throw std::runtime_error("PostEffect PipelineState Create Failed");
         }
     }
+}
+
+/// <summary>
+/// Vignette用Resourceを生成する
+/// </summary>
+void PostEffect::CreateVignetteResource() {
+
+    // 構造体のサイズを確認する
+    static_assert(sizeof(VignetteParameter) == 16);
+
+    // 定数バッファを生成する
+    vignetteResource_ = dxCommon_->CreateBufferResource(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+
+    // 生成結果を確認する
+    if (vignetteResource_ == nullptr) {
+        throw std::runtime_error("Vignette Resource Create Failed");
+    }
+
+    // 書き込み用ポインタ
+    void* mappedData = nullptr;
+
+    // CPUから読み込まないようにする
+    D3D12_RANGE readRange{ 0, 0 };
+
+    // ResourceをMapする
+    HRESULT hr = vignetteResource_->Map(0, &readRange, &mappedData);
+
+    // Mapの結果を確認する
+    if (FAILED(hr)) {
+        throw std::runtime_error("Vignette Map Failed");
+    }
+
+    // 書き込み用データを取得する
+    vignetteData_ = static_cast<VignetteParameter*>(mappedData);
+
+    // 初期値を設定する
+    *vignetteData_ = VignetteParameter{};
+
+    // PIXで確認できるようにする
+    vignetteResource_->SetName(L"Vignette ConstantBuffer");
 }
 
 /// <summary>
@@ -271,22 +325,44 @@ void PostEffect::Update() {
     // ImGui
     // -------------------------------------
 
-    ImGui::Begin("PostEffect");
+    if (ImGui::Begin("PostEffect")) {
 
-    // エフェクトの名前
-    const char* modeNames[] = {
-        "CopyImage",
-        "Grayscale",
-        "Sepia"
-    };
+        // エフェクトの名前
+        const char* modeNames[] = {
+            "CopyImage",
+            "Grayscale",
+            "Sepia",
+            "Vignette"
+        };
 
-    // 現在のエフェクト番号
-    int currentMode = static_cast<int>(mode_);
+        // 現在のエフェクト番号
+        int currentMode = static_cast<int>(mode_);
 
-    // エフェクトを切り替える
-    if (ImGui::Combo("Mode", &currentMode, modeNames, IM_ARRAYSIZE(modeNames))) {
+        // エフェクトを切り替える
+        if (ImGui::Combo("Mode", &currentMode, modeNames, IM_ARRAYSIZE(modeNames))) {
+            mode_ = static_cast<Mode>(currentMode);
+        }
 
-        mode_ = static_cast<Mode>(currentMode);
+        // -------------------------------------
+        // Vignette
+        // -------------------------------------
+
+        // Vignetteを使用している場合
+        if (mode_ == Mode::Vignette) {
+
+            ImGui::SeparatorText("Vignette");
+
+            // 明るさの範囲を調整する
+            ImGui::SliderFloat("Scale", &vignetteData_->scale, 1.0f, 64.0f);
+
+            // 暗くなる強さを調整する
+            ImGui::SliderFloat("Power", &vignetteData_->power, 0.1f, 4.0f);
+
+            // 初期値に戻す
+            if (ImGui::Button("Reset Vignette")) {
+                *vignetteData_ = VignetteParameter{};
+            }
+        }
     }
 
     ImGui::End();
@@ -329,8 +405,15 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
     // 三角形で描画する
     commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
+    // -------------------------------------
+    // Resource
+    // -------------------------------------
+
     // RenderTextureを設定する
     commandList->SetGraphicsRootDescriptorTable(0, srvHandle);
+
+    // Vignette用定数バッファを設定する
+    commandList->SetGraphicsRootConstantBufferView(1, vignetteResource_->GetGPUVirtualAddress());
 
     // -------------------------------------
     // Draw
@@ -344,6 +427,25 @@ void PostEffect::Draw(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle) {
 /// ポストエフェクトを解放する
 /// </summary>
 void PostEffect::Finalize() {
+
+    // -------------------------------------
+    // Vignette
+    // -------------------------------------
+
+    // Mapを解除する
+    if (vignetteResource_ && vignetteData_ != nullptr) {
+        vignetteResource_->Unmap(0, nullptr);
+    }
+
+    // 書き込み用ポインタを解除する
+    vignetteData_ = nullptr;
+
+    // 定数バッファを解放する
+    vignetteResource_.Reset();
+
+    // -------------------------------------
+    // Pipeline
+    // -------------------------------------
 
     // PipelineStateを解放する
     for (auto& pipelineState : pipelineStates_) {

@@ -22,7 +22,24 @@ public:
         CopyImage,
         Grayscale,
         Sepia,
+        Vignette,
         Count
+    };
+
+    // -------------------------------------
+    // Vignette
+    // -------------------------------------
+
+    struct VignetteParameter {
+
+        // 明るさの範囲
+        float scale = 16.0f;
+
+        // 暗くなる強さ
+        float power = 0.8f;
+
+        // パディング
+        float padding[2]{};
     };
 
     /// <summary>
@@ -56,7 +73,9 @@ public:
     /// </summary>
     /// <param name="mode">エフェクトの種類</param>
     void SetMode(Mode mode) {
-        mode_ = mode;
+        if (mode >= Mode::CopyImage && mode < Mode::Count) {
+            mode_ = mode;
+        }
     }
 
     // -------------------------------------
@@ -82,6 +101,11 @@ private:
     /// PipelineStateを生成する
     /// </summary>
     void CreatePipelineStates();
+
+    /// <summary>
+    /// Vignette用Resourceを生成する
+    /// </summary>
+    void CreateVignetteResource();
 
 private:
 
@@ -110,4 +134,14 @@ private:
 
     // 現在使用しているエフェクト
     Mode mode_ = Mode::CopyImage;
+
+    // -------------------------------------
+    // Vignette
+    // -------------------------------------
+
+    // 定数バッファ
+    Microsoft::WRL::ComPtr<ID3D12Resource> vignetteResource_;
+
+    // 書き込み用データ
+    VignetteParameter* vignetteData_ = nullptr;
 };
